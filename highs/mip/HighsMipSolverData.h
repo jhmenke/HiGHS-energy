@@ -60,6 +60,7 @@ enum MipSolutionSource : int {
   kSolutionSourceUserSolution,        // X
   kSolutionSourceHighsSolution,       // Y
   kSolutionSourceZiRound,             // Z
+  kSolutionSourceUcRounding,          // K
   kSolutionSourceTrivialL,            // l
   kSolutionSourceTrivialP,            // p
   kSolutionSourceTrivialU,            // u

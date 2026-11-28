@@ -140,6 +140,9 @@ std::string HighsMipSolverData::solutionSourceToString(
   } else if (solution_source == kSolutionSourceZiRound) {
     if (code) return "Z";
     return "ZI Round";
+  } else if (solution_source == kSolutionSourceUcRounding) {
+    if (code) return "K";
+    return "UC chain rounding";
   } else if (solution_source == kSolutionSourceTrivialZ) {
     if (code) return "z";
     return "Trivial zero";
@@ -2177,6 +2180,11 @@ restart:
   profiling->start(kMipClockRandomizedRounding);
   heuristics.randomizedRounding(worker, firstlpsol);
   profiling->stop(kMipClockRandomizedRounding);
+  if (mipsolver.options_mip_->mip_heuristic_run_uc_rounding &&
+      getLp().scaledOptimal(status)) {
+    heuristics.ucRounding(worker, firstlpsol);
+    if (checkLimits()) return clockOff(profiling);
+  }
   if (mipsolver.options_mip_->mip_heuristic_run_shifting)
     heuristics.shifting(worker, firstlpsol);
 

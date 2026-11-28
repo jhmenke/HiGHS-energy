@@ -7,7 +7,10 @@
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsPrimalHeuristics.h"
 
+#include <algorithm>
+#include <cstdlib>
 #include <numeric>
+#include <string>
 #include <unordered_set>
 
 #include "../extern/pdqsort/pdqsort.h"
@@ -1850,4 +1853,303 @@ void HighsPrimalHeuristics::flushStatistics(HighsMipSolver& mipsolver,
   this->infeasObservations += infeasObservations;
   this->numInfeasObservations += numInfeasObservations;
   worker.resetHeurStats();
+}
+
+// ---------------------------------------------------------------------------
+// Unit commitment chain rounding.
+//
+// Unit commitment models have one on/off binary per unit and time step, and
+// minimum up and down times link a unit's binaries over time. Rounding each
+// binary on its own, as randomized rounding does, makes a half-committed unit
+// flicker, which propagation then turns into many short runs and startups.
+// Here the integer columns are cut into chains of consecutive columns linked
+// by short rows (a unit over time, when its binaries are numbered in time
+// order), each chain is rounded at one threshold, and the values are fixed
+// in chain order with propagation. A value that propagation rejects is
+// replaced by the other one. The continuous part is then solved as an LP.
+// ---------------------------------------------------------------------------
+
+void HighsPrimalHeuristics::detectUcChains() {
+  ucChainsDetected = true;
+  ucChainsNumCol = mipsolver.numCol();
+  ucChainStart.clear();
+  ucChainCols.clear();
+  const HighsLp& lp = *mipsolver.model_;
+  const HighsSparseMatrix& a = lp.a_matrix_;
+  if (!a.isColwise()) return;
+  const HighsMipSolverData& md = *mipsolver.mipdata_;
+  const HighsInt numRow = lp.num_row_;
+  // number of integer columns per row
+  std::vector<HighsInt> rowIntCount(numRow, 0);
+  for (HighsInt col : md.integer_cols)
+    for (HighsInt k = a.start_[col]; k != a.start_[col + 1]; ++k)
+      ++rowIntCount[a.index_[k]];
+  std::vector<HighsInt> cols = md.integer_cols;
+  std::sort(cols.begin(), cols.end());
+  const HighsInt kMaxIntsInLinkRow = 3;
+  std::vector<HighsInt> prevRows, rows;
+  auto shortRows = [&](HighsInt col, std::vector<HighsInt>& out) {
+    out.clear();
+    for (HighsInt k = a.start_[col]; k != a.start_[col + 1]; ++k)
+      if (rowIntCount[a.index_[k]] <= kMaxIntsInLinkRow)
+        out.push_back(a.index_[k]);
+    std::sort(out.begin(), out.end());
+  };
+  for (size_t i = 0; i < cols.size(); ++i) {
+    shortRows(cols[i], rows);
+    bool linked = false;
+    if (i > 0) {
+      size_t p = 0, q = 0;
+      while (p < prevRows.size() && q < rows.size()) {
+        if (prevRows[p] == rows[q]) {
+          linked = true;
+          break;
+        }
+        if (prevRows[p] < rows[q])
+          ++p;
+        else
+          ++q;
+      }
+    }
+    if (!linked) ucChainStart.push_back(ucChainCols.size());
+    ucChainCols.push_back(cols[i]);
+    std::swap(prevRows, rows);
+  }
+  ucChainStart.push_back(ucChainCols.size());
+  HighsInt numChains = ucChainStart.size() - 1;
+  HighsInt longChains = 0;
+  for (HighsInt c = 0; c < numChains; ++c)
+    if (ucChainStart[c + 1] - ucChainStart[c] >= 4) ++longChains;
+  highsLogDev(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
+              "UC chains: %d integer columns in %d chains, %d of length >= 4\n",
+              (int)ucChainCols.size(), (int)numChains, (int)longChains);
+}
+
+bool HighsPrimalHeuristics::solveWithIntegersFixed(
+    HighsMipWorker& worker, const std::vector<double>& colLower,
+    const std::vector<double>& colUpper, const int solution_source) {
+  HighsLpRelaxation lprelax(mipsolver);
+  lprelax.setMipWorker(worker);
+  lprelax.setProfiling(mipsolver.profiling_);
+  lprelax.loadModel();
+  lprelax.setIterationLimit(
+      std::max(int64_t{10000}, 2 * mipsolver.mipdata_->firstrootlpiters));
+  lprelax.getLpSolver().changeColsBounds(0, mipsolver.numCol() - 1,
+                                         colLower.data(), colUpper.data());
+  static const int uc_lp_presolve = [] {
+    const char* env = std::getenv("HIGHS_UC_LP_PRESOLVE");
+    return env ? std::atoi(env) : -1;
+  }();
+  if (mipsolver.options_mip_->mip_root_presolve_only)
+    lprelax.getLpSolver().setOptionValue("presolve", kHighsOffString);
+  if (uc_lp_presolve == 1 ||
+      (uc_lp_presolve == -1 &&
+       !mipsolver.options_mip_->mip_root_presolve_only &&
+       (5 * mipsolver.mipdata_->integer_cols.size()) / mipsolver.numCol() >= 1))
+    lprelax.getLpSolver().setOptionValue("presolve", kHighsOnString);
+  else
+    lprelax.getLpSolver().setBasis(mipsolver.mipdata_->firstrootbasis,
+                                   "HighsPrimalHeuristics::ucRounding");
+  HighsLpRelaxation::Status st = lprelax.resolveLp();
+  if (!HighsLpRelaxation::unscaledPrimalFeasible(st)) return false;
+  return addIncumbent(lprelax.getLpSolver().getSolution().col_value,
+                      lprelax.getObjective(), solution_source, worker);
+}
+
+// Light propagation on rows whose columns are all integer: enough for
+// minimum up and down times and couplings of commitment binaries, and
+// cheap, unlike full propagation through the continuous dispatch.
+namespace {
+struct PureIntPropagator {
+  const std::vector<HighsInt>& ARstart;
+  const std::vector<HighsInt>& ARindex;
+  const std::vector<double>& ARvalue;
+  const std::vector<double>& rowLower;
+  const std::vector<double>& rowUpper;
+  const HighsSparseMatrix& a;
+  const std::vector<uint8_t>& pureRow;
+  std::vector<double> lo, up;  // current bounds of all columns
+  std::vector<std::pair<HighsInt, std::pair<double, double>>> trail;
+  std::vector<HighsInt> queue;
+  double tol;
+
+  PureIntPropagator(const std::vector<HighsInt>& ARstart_,
+                    const std::vector<HighsInt>& ARindex_,
+                    const std::vector<double>& ARvalue_,
+                    const std::vector<double>& rowLower_,
+                    const std::vector<double>& rowUpper_,
+                    const HighsSparseMatrix& a_,
+                    const std::vector<uint8_t>& pureRow_,
+                    const std::vector<double>& lo_,
+                    const std::vector<double>& up_)
+      : ARstart(ARstart_),
+        ARindex(ARindex_),
+        ARvalue(ARvalue_),
+        rowLower(rowLower_),
+        rowUpper(rowUpper_),
+        a(a_),
+        pureRow(pureRow_),
+        lo(lo_),
+        up(up_),
+        tol(1e-6) {}
+
+  void set(HighsInt col, double l, double u) {
+    trail.push_back({col, {lo[col], up[col]}});
+    lo[col] = l;
+    up[col] = u;
+    queue.push_back(col);
+  }
+  void undo(size_t mark) {
+    while (trail.size() > mark) {
+      auto& e = trail.back();
+      lo[e.first] = e.second.first;
+      up[e.first] = e.second.second;
+      trail.pop_back();
+    }
+    queue.clear();
+  }
+  // returns false on conflict
+  bool propagate() {
+    while (!queue.empty()) {
+      HighsInt col = queue.back();
+      queue.pop_back();
+      for (HighsInt k = a.start_[col]; k != a.start_[col + 1]; ++k) {
+        HighsInt row = a.index_[k];
+        if (!pureRow[row]) continue;
+        double minAct = 0, maxAct = 0;
+        for (HighsInt j = ARstart[row]; j != ARstart[row + 1]; ++j) {
+          double v = ARvalue[j];
+          HighsInt c = ARindex[j];
+          if (v > 0) {
+            minAct += v * lo[c];
+            maxAct += v * up[c];
+          } else {
+            minAct += v * up[c];
+            maxAct += v * lo[c];
+          }
+        }
+        if (minAct > rowUpper[row] + tol || maxAct < rowLower[row] - tol)
+          return false;
+        for (HighsInt j = ARstart[row]; j != ARstart[row + 1]; ++j) {
+          HighsInt c = ARindex[j];
+          if (lo[c] == up[c]) continue;
+          double v = ARvalue[j];
+          double range = v * (up[c] - lo[c]);  // signed
+          // upper side: minAct + |range| must stay <= rowUpper
+          if (rowUpper[row] < kHighsInf && std::abs(range) > 0 &&
+              minAct + std::abs(range) > rowUpper[row] + tol) {
+            // c must stay at the value that gives the minimum activity
+            double val = v > 0 ? lo[c] : up[c];
+            set(c, val, val);
+          } else if (rowLower[row] > -kHighsInf && std::abs(range) > 0 &&
+                     maxAct - std::abs(range) < rowLower[row] - tol) {
+            double val = v > 0 ? up[c] : lo[c];
+            set(c, val, val);
+          }
+        }
+      }
+    }
+    return true;
+  }
+};
+}  // namespace
+
+void HighsPrimalHeuristics::ucRounding(
+    HighsMipWorker& worker, const std::vector<double>& relaxationsol) {
+  if (relaxationsol.size() != static_cast<size_t>(mipsolver.numCol())) return;
+  // a restart presolves the model again: detect the chains anew
+  if (!ucChainsDetected || ucChainsNumCol != mipsolver.numCol())
+    detectUcChains();
+  if (ucChainCols.empty()) return;
+  const HighsLogOptions& log = mipsolver.options_mip_->log_options;
+  const double feastol = mipsolver.mipdata_->feastol;
+  const HighsInt numChains = ucChainStart.size() - 1;
+  const HighsMipSolverData& md = *mipsolver.mipdata_;
+  const HighsLp& lp = *mipsolver.model_;
+  if (!lp.a_matrix_.isColwise()) return;
+
+  if (ucPureRow.size() != static_cast<size_t>(lp.num_row_)) {
+    ucPureRow.assign(lp.num_row_, 1);
+    for (HighsInt row = 0; row < lp.num_row_; ++row)
+      for (HighsInt j = md.ARstart_[row]; j != md.ARstart_[row + 1]; ++j)
+        if (mipsolver.variableType(md.ARindex_[j]) != HighsVarType::kInteger) {
+          ucPureRow[row] = 0;
+          break;
+        }
+  }
+
+  static const std::vector<double> thresholds = [] {
+    std::vector<double> t;
+    const char* env = std::getenv("HIGHS_UC_THRESHOLDS");
+    std::string s = env ? env : "0.25,0.5,0.75";
+    size_t pos = 0;
+    while (pos < s.size()) {
+      size_t next = s.find(',', pos);
+      if (next == std::string::npos) next = s.size();
+      t.push_back(std::stod(s.substr(pos, next - pos)));
+      pos = next + 1;
+    }
+    return t;
+  }();
+
+  const HighsDomain& globaldom = worker.getGlobalDomain();
+  for (double theta : thresholds) {
+    double started = mipsolver.timer_.read();
+    PureIntPropagator prop(md.ARstart_, md.ARindex_, md.ARvalue_, lp.row_lower_,
+                           lp.row_upper_, lp.a_matrix_, ucPureRow,
+                           globaldom.col_lower_, globaldom.col_upper_);
+    HighsInt flips = 0, conflicts = 0, forced = 0;
+    for (HighsInt c = 0; c < numChains; ++c) {
+      for (HighsInt k = ucChainStart[c]; k != ucChainStart[c + 1]; ++k) {
+        HighsInt col = ucChainCols[k];
+        if (prop.lo[col] == prop.up[col]) {
+          ++forced;
+          continue;
+        }
+        double x = relaxationsol[col];
+        double down = std::floor(x + feastol);
+        double want = (x - down >= theta - feastol) ? down + 1.0 : down;
+        want = std::min(std::max(want, prop.lo[col]), prop.up[col]);
+        double other = want > prop.lo[col] ? want - 1.0 : want + 1.0;
+        bool fixed = false;
+        for (double val : {want, other}) {
+          if (val < prop.lo[col] || val > prop.up[col]) continue;
+          size_t mark = prop.trail.size();
+          prop.set(col, val, val);
+          if (prop.propagate()) {
+            fixed = true;
+            if (val != want) ++flips;
+            break;
+          }
+          prop.undo(mark);
+        }
+        if (!fixed) {
+          // no consistent value: keep the wanted one, the LP decides
+          ++conflicts;
+          prop.lo[col] = prop.up[col] = want;
+        }
+      }
+    }
+    // integer columns outside the chains (none expected): LP rounding
+    for (HighsInt col : md.integer_cols) {
+      if (prop.lo[col] == prop.up[col]) continue;
+      double val = std::floor(relaxationsol[col] + 0.5);
+      val = std::min(std::max(val, prop.lo[col]), prop.up[col]);
+      prop.lo[col] = prop.up[col] = val;
+    }
+    double fixedAt = mipsolver.timer_.read();
+    bool found = solveWithIntegersFixed(worker, prop.lo, prop.up,
+                                        kSolutionSourceUcRounding);
+    highsLogDev(log, HighsLogType::kInfo,
+                "UC rounding at %.2f: %s, %d flips, %d conflicts, %d forced, "
+                "fixing %.1f s, LP %.1f s, incumbent %.10g\n",
+                theta, found ? "improved" : "no improvement", (int)flips,
+                (int)conflicts, (int)forced, fixedAt - started,
+                mipsolver.timer_.read() - fixedAt,
+                double(mipsolver.mipdata_->upper_bound));
+    if (mipsolver.mipdata_->checkLimits()) return;
+    // stop once the incumbent is within the gap tolerance of the bound
+    if (mipsolver.mipdata_->lower_bound >= mipsolver.mipdata_->optimality_limit)
+      return;
+  }
 }
