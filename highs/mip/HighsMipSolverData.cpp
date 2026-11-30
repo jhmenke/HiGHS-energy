@@ -140,6 +140,9 @@ std::string HighsMipSolverData::solutionSourceToString(
   } else if (solution_source == kSolutionSourceZiRound) {
     if (code) return "Z";
     return "ZI Round";
+  } else if (solution_source == kSolutionSourceUcRounding) {
+    if (code) return "K";
+    return "UC chain rounding";
   } else if (solution_source == kSolutionSourceTrivialZ) {
     if (code) return "z";
     return "Trivial zero";
@@ -433,6 +436,12 @@ void HighsMipSolverData::startAnalyticCenterComputation(
     const std::string ipm_solver = use_hipo ? kHipoString : kIpxString;
     ipm.setOptionValue("solver", ipm_solver);
     ipm.setOptionValue("ipm_iteration_limit", 200);
+    // the analytic centre must not outlast the MIP
+    if (mipsolver.options_mip_->time_limit < kHighsInf)
+      ipm.setOptionValue(
+          "time_limit",
+          std::max(mipsolver.options_mip_->time_limit - mipsolver.timer_.read(),
+                   1.0));
     ipm.setOptionValue("run_crossover", kHighsOffString);
     ipm.setOptionValue("run_centring", true);
     HighsLp lpmodel(*mipsolver.model_);
@@ -2045,8 +2054,8 @@ static void clockOff(HighsProfiling* profiling) {
 }
 
 void HighsMipSolverData::evaluateRootNode(HighsMipWorker& worker) {
-  const bool compute_analytic_centre = true;
-  if (!compute_analytic_centre) printf("NOT COMPUTING ANALYTIC CENTRE!\n");
+  const bool compute_analytic_centre =
+      mipsolver.options_mip_->mip_root_analytic_centre;
   HighsInt maxSepaRounds = mipsolver.submip ? 5 : kHighsIInf;
   if (numRestarts == 0)
     maxSepaRounds =
@@ -2171,6 +2180,11 @@ restart:
   profiling->start(kMipClockRandomizedRounding);
   heuristics.randomizedRounding(worker, firstlpsol);
   profiling->stop(kMipClockRandomizedRounding);
+  if (mipsolver.options_mip_->mip_heuristic_run_uc_rounding &&
+      getLp().scaledOptimal(status)) {
+    heuristics.ucRounding(worker, firstlpsol);
+    if (checkLimits()) return clockOff(profiling);
+  }
   if (mipsolver.options_mip_->mip_heuristic_run_shifting)
     heuristics.shifting(worker, firstlpsol);
 

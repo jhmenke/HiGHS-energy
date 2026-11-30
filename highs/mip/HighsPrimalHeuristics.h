@@ -18,6 +18,7 @@ class HighsMipSolver;
 class HighsMipWorker;
 class HighsLpRelaxation;
 class HighsSearch;
+class HighsDomain;
 
 class HighsPrimalHeuristics {
  private:
@@ -29,6 +30,21 @@ class HighsPrimalHeuristics {
   HighsInt numInfeasObservations;
 
   HighsRandom randgen;
+
+  // Unit commitment chains: integer columns in column order, cut into
+  // chains where two consecutive integer columns share no short row.
+  bool ucChainsDetected = false;
+  HighsInt ucChainsNumCol = -1;  // model size the chains were detected on
+  std::vector<HighsInt>
+      ucChainStart;  // chains are ucChainCols[start[k]..start[k+1])
+  std::vector<HighsInt> ucChainCols;
+
+  void detectUcChains();
+  std::vector<uint8_t> ucPureRow;  // rows whose columns are all integer
+  bool solveWithIntegersFixed(HighsMipWorker& worker,
+                              const std::vector<double>& colLower,
+                              const std::vector<double>& colUpper,
+                              const int solution_source);
 
   bool subMipShouldRetry(HighsMipWorker& worker, const HighsSearch& heur,
                          double fixingrate, double& maxfixingrate,
@@ -68,6 +84,9 @@ class HighsPrimalHeuristics {
 
   void randomizedRounding(HighsMipWorker& worker,
                           const std::vector<double>& relaxationsol);
+
+  void ucRounding(HighsMipWorker& worker,
+                  const std::vector<double>& relaxationsol);
 
   void shifting(HighsMipWorker& worker,
                 const std::vector<double>& relaxationsol);
