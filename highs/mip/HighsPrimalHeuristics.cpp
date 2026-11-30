@@ -68,29 +68,30 @@ bool HighsPrimalHeuristics::subMipShouldRetry(HighsMipWorker& worker,
 void HighsPrimalHeuristics::setupIntCols() {
   intcols = mipsolver.mipdata_->integer_cols;
 
-  pdqsort(intcols.begin(), intcols.end(), [&](HighsInt c1, HighsInt c2) {
-    const FP_32BIT_VOLATILE double lockScore1 =
-        (mipsolver.mipdata_->feastol + mipsolver.mipdata_->uplocks[c1]) *
-        (mipsolver.mipdata_->feastol + mipsolver.mipdata_->downlocks[c1]);
+  // The scores are computed once per column instead of twice per
+  // comparison.
+  const HighsInt numCol = mipsolver.numCol();
+  std::vector<double> lockScore(numCol, 0.0), cliqueScore(numCol, 0.0);
+  for (HighsInt c : intcols) {
+    lockScore[c] =
+        (mipsolver.mipdata_->feastol + mipsolver.mipdata_->uplocks[c]) *
+        (mipsolver.mipdata_->feastol + mipsolver.mipdata_->downlocks[c]);
+    cliqueScore[c] =
+        (mipsolver.mipdata_->feastol +
+         mipsolver.mipdata_->cliquetable.getNumImplications(c, 1)) *
+        (mipsolver.mipdata_->feastol +
+         mipsolver.mipdata_->cliquetable.getNumImplications(c, 0));
+  }
 
-    const FP_32BIT_VOLATILE double lockScore2 =
-        (mipsolver.mipdata_->feastol + mipsolver.mipdata_->uplocks[c2]) *
-        (mipsolver.mipdata_->feastol + mipsolver.mipdata_->downlocks[c2]);
+  pdqsort(intcols.begin(), intcols.end(), [&](HighsInt c1, HighsInt c2) {
+    const FP_32BIT_VOLATILE double lockScore1 = lockScore[c1];
+    const FP_32BIT_VOLATILE double lockScore2 = lockScore[c2];
 
     if (lockScore1 > lockScore2) return true;
     if (lockScore2 > lockScore1) return false;
 
-    const FP_32BIT_VOLATILE double cliqueScore1 =
-        (mipsolver.mipdata_->feastol +
-         mipsolver.mipdata_->cliquetable.getNumImplications(c1, 1)) *
-        (mipsolver.mipdata_->feastol +
-         mipsolver.mipdata_->cliquetable.getNumImplications(c1, 0));
-
-    const FP_32BIT_VOLATILE double cliqueScore2 =
-        (mipsolver.mipdata_->feastol +
-         mipsolver.mipdata_->cliquetable.getNumImplications(c2, 1)) *
-        (mipsolver.mipdata_->feastol +
-         mipsolver.mipdata_->cliquetable.getNumImplications(c2, 0));
+    const FP_32BIT_VOLATILE double cliqueScore1 = cliqueScore[c1];
+    const FP_32BIT_VOLATILE double cliqueScore2 = cliqueScore[c2];
 
     return std::make_tuple(cliqueScore1, HighsHashHelpers::hash(uint64_t(c1)),
                            c1) >
