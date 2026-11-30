@@ -107,10 +107,23 @@ HighsModelStatus HighsMipSolverData::feasibilityJump() {
   const size_t kMaxTotalEffort = (size_t)nnz << 10;
   const size_t kMaxEffortSinceLastImprovement = (size_t)nnz << 8;
 
+  // Feasibility jump has no time limit of its own: give it a share of the
+  // time left, since on large models with many continuous variables it can
+  // otherwise use most of the budget without finding a solution.
+  const double fj_started = mipsolver.timer_.read();
+  const double fj_time_limit = mipsolver.options_mip_->time_limit;
+  const double fj_deadline =
+      fj_time_limit < kHighsInf
+          ? fj_started + std::max(1.0, 0.05 * (fj_time_limit - fj_started))
+          : kHighsInf;
+  HighsTimer* fj_timer = &mipsolver.timer_;
+
   auto fjControlCallback =
       [=, &col_value, &found_integer_feasible_solution,
        &objective_function_value](external_feasibilityjump::FJStatus status)
       -> external_feasibilityjump::CallbackControlFlow {
+    if (fj_deadline < kHighsInf && fj_timer->read() > fj_deadline)
+      return external_feasibilityjump::CallbackControlFlow::Terminate;
     if (status.solution != nullptr) {
       found_integer_feasible_solution = true;
       col_value = std::vector<double>(status.solution,
