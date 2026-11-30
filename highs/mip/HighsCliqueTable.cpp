@@ -1080,11 +1080,11 @@ void HighsCliqueTable::cliquePartition(const std::vector<double>& objective,
                                        std::vector<HighsInt>& partitionStart) {
   randgen.shuffle(clqVars.data(), clqVars.size());
 
-  pdqsort_branchless(clqVars.begin(), clqVars.end(),
-                     [&](CliqueVar v1, CliqueVar v2) {
-                       return (2 * v1.val - 1) * objective[v1.col] >
-                              (2 * v2.val - 1) * objective[v2.col];
-                     });
+  auto byObjective = [&](CliqueVar v1, CliqueVar v2) {
+    return (2 * v1.val - 1) * objective[v1.col] >
+           (2 * v2.val - 1) * objective[v2.col];
+  };
+  pdqsort_branchless(clqVars.begin(), clqVars.end(), byObjective);
 
   std::vector<HighsInt> neighbourhoodInds;
   neighbourhoodInds.reserve(clqVars.size());
@@ -1092,6 +1092,35 @@ void HighsCliqueTable::cliquePartition(const std::vector<double>& objective,
   HighsInt numClqVars = clqVars.size();
   partitionStart.clear();
   partitionStart.reserve(clqVars.size());
+
+  // Neighbours of a variable are found through the cliques it belongs to
+  // rather than by testing every remaining candidate, which is quadratic in
+  // the number of binaries when the partitions are small. The candidates'
+  // positions are tracked so that the result is the same as testing them
+  // one by one.
+  std::vector<HighsInt> position(invertedHashList.size(), -1);
+  for (HighsInt k = 0; k < numClqVars; ++k) position[clqVars[k].index()] = k;
+  auto neighbours = [&](CliqueVar v, HighsInt from, HighsInt to) {
+    neighbourhoodInds.clear();
+    if (numCliques(v) == 0) return;
+    auto visit = [&](HighsInt cliqueid) {
+      const Clique& clique = cliques[cliqueid];
+      numNeighbourhoodQueries += clique.end - clique.start;
+      for (HighsInt e = clique.start; e < clique.end; ++e) {
+        CliqueVar w = cliqueentries[e];
+        if (w.col == v.col) continue;
+        HighsInt p = position[w.index()];
+        if (p >= from && p < to) neighbourhoodInds.push_back(p - from);
+      }
+    };
+    invertedHashList[v.index()].for_each(visit);
+    invertedHashListSizeTwo[v.index()].for_each(visit);
+    pdqsort(neighbourhoodInds.begin(), neighbourhoodInds.end());
+    neighbourhoodInds.erase(
+        std::unique(neighbourhoodInds.begin(), neighbourhoodInds.end()),
+        neighbourhoodInds.end());
+  };
+
   HighsInt extensionEnd = numClqVars;
   partitionStart.push_back(0);
   HighsInt lastSwappedIndex = 0;
@@ -1099,22 +1128,26 @@ void HighsCliqueTable::cliquePartition(const std::vector<double>& objective,
     if (i == extensionEnd) {
       partitionStart.push_back(i);
       extensionEnd = numClqVars;
-      if (lastSwappedIndex >= i)
+      if (lastSwappedIndex >= i) {
         pdqsort_branchless(clqVars.begin() + i,
-                           clqVars.begin() + lastSwappedIndex + 1,
-                           [&](CliqueVar v1, CliqueVar v2) {
-                             return (2 * v1.val - 1) * objective[v1.col] >
-                                    (2 * v2.val - 1) * objective[v2.col];
-                           });
+                           clqVars.begin() + lastSwappedIndex + 1, byObjective);
+        for (HighsInt k = i; k <= lastSwappedIndex; ++k)
+          position[clqVars[k].index()] = k;
+      }
       lastSwappedIndex = 0;
     }
     CliqueVar v = clqVars[i];
     HighsInt extensionStart = i + 1;
+    neighbours(v, extensionStart, extensionEnd);
+    CliqueVar* q = clqVars.data() + extensionStart;
+    for (size_t k = 0; k < neighbourhoodInds.size(); ++k) {
+      HighsInt a = k, b = neighbourhoodInds[k];
+      std::swap(q[a], q[b]);
+      position[q[a].index()] = extensionStart + a;
+      position[q[b].index()] = extensionStart + b;
+    }
     extensionEnd =
-        partitionNeighbourhood(neighbourhoodInds, numNeighbourhoodQueries, v,
-                               clqVars.data() + extensionStart,
-                               extensionEnd - extensionStart) +
-        extensionStart;
+        static_cast<HighsInt>(neighbourhoodInds.size()) + extensionStart;
     if (!neighbourhoodInds.empty())
       lastSwappedIndex =
           std::max(neighbourhoodInds.back() + extensionStart, lastSwappedIndex);
