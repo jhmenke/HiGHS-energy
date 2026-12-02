@@ -189,6 +189,12 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
   lpsolver.setOptionValue(
       "dual_feasibility_tolerance",
       mipsolver.options_mip_->getMipDualFeasibilityTolerance());
+  // The LP presolve of the first root LP follows the user's presolve rules
+  lpsolver.setOptionValue("presolve_rule_off",
+                          mipsolver.options_mip_->presolve_rule_off);
+  lpsolver.setOptionValue(
+      "presolve_substitution_maxfillin",
+      mipsolver.options_mip_->presolve_substitution_maxfillin);
   status = Status::kNotSet;
   numlpiters = 0;
   avgSolveIters = 0;

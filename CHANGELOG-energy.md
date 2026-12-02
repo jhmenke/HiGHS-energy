@@ -47,6 +47,13 @@ Based on upstream `master` at `68b9b1726` (HiGHS 1.16.0).
 
 ### Fixed
 
+- The LP solver of the MIP now uses the user's `presolve_rule_off` and
+  `presolve_substitution_maxfillin`. Before this, the LP presolve of the first
+  root LP ignored them, so switching off a rule (such as the aggregator, bit 12)
+  only took effect in the MIP presolve. On a unit commitment window MIP with
+  2.8M rows, switching off the aggregator now takes the whole MIP from 136 s to
+  108 s (−21 %); before this fix it gained about 2 %.
+
 - The root analytic-centre IPM now gets the remaining MIP time, at least 1 s.
   Before this it had no time limit, and with one thread the root node could run
   well past `time_limit` (266 s against 150 s on a one-week unit commitment
