@@ -10,7 +10,7 @@
 namespace presolve {
 
 HPresolve::Result HPresolve::zeroCostSingleton(
-    HighsPostsolveStack& postsolve_stack, HighsInt col) {
+    HighsPostsolveStack& postsolve_stack, HighsInt col, bool anyCost) {
   assert(this->allow_rule_[kPresolveRuleZeroCostSingleton]);
   // For a double-sided row b_0 <= a^Tx + cs <= b_1,
   // where s is a singleton continuous column with 0 cost,
@@ -28,12 +28,14 @@ HPresolve::Result HPresolve::zeroCostSingleton(
     // objective, which changes it only by a constant on the feasible set,
     // then relax the slack out as a zero-cost singleton. Postsolve adds the
     // multiple to the row dual; reduced costs are unchanged.
-    if (options->presolve_slack_singleton_max_cost <= 0.0) return Result::kOk;
+    if (!anyCost && options->presolve_slack_singleton_max_cost <= 0.0)
+      return Result::kOk;
     const HighsInt pos = colhead[col];
     const HighsInt eqrow = Arow[pos];
     if (!isEquation(eqrow)) return Result::kOk;
     const double multiple = model->col_cost_[col] / Avalue[pos];
-    if (std::abs(multiple) > options->presolve_slack_singleton_max_cost)
+    if (!anyCost &&
+        std::abs(multiple) > options->presolve_slack_singleton_max_cost)
       return Result::kOk;
     // The row dual of the new objective is smaller by the multiple. Shift its
     // implied bounds, so that they stay consistent with the new costs in the
