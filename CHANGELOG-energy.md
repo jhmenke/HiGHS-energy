@@ -30,6 +30,18 @@ Based on upstream `master` at `68b9b1726` (HiGHS 1.16.0).
 - Advanced option `mip_root_analytic_centre` (default `true`), which skips the
   root analytic-centre computation when `false`. Before this, the computation
   always ran. ([#2](https://github.com/jhmenke/HiGHS-energy/pull/2))
+- Advanced option `presolve_slack_singleton_max_cost` (default `0`, which
+  keeps the old behaviour). Presolve removes a continuous singleton column with
+  cost c and coefficient a in an equation if |c/a| is at most this value. It
+  moves the cost onto the row's other columns, which changes the objective only
+  by a constant on the feasible set, and then relaxes the column out like a
+  zero-cost singleton, so the equation becomes a ranged row. Postsolve adds c/a
+  to the row dual; reduced costs are unchanged. This removes cheap slack columns
+  such as spill. The MIP's LP solver uses the option too. On a unit commitment
+  model with the aggregator off (`presolve_rule_off = 4096`), value `1` takes a
+  window MIP with 2.8M rows from 108 s to 97 s and a bound LP from 620 s to
+  411 s, and a 672 h red-black run of such windows from 3554 s to 2707 s
+  (−24 %) at the same cost.
 
 ### Changed
 

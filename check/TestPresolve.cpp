@@ -2465,3 +2465,62 @@ TEST_CASE("issue-3565", "[highs_test_presolve]") {
 
   h.resetThreadScheduler(true);
 }
+
+TEST_CASE("presolve-slack-singleton-max-cost", "[highs_test_presolve]") {
+  // Costed continuous singletons in equations are removed when
+  // presolve_slack_singleton_max_cost allows it: the objective value and the
+  // primal and dual feasibility of the postsolved solution are unchanged
+  const std::vector<std::string> lp_models = {"25fv47", "adlittle", "afiro",
+                                              "bandm",  "e226",     "etamacro",
+                                              "israel", "80bau3b"};
+  const std::vector<std::string> mip_models = {"bell5", "dcmulti", "egout",
+                                               "flugpl", "gesa2", "lseu"};
+  HighsInt removed_with_rule = 0;
+  HighsInt removed_without_rule = 0;
+  auto solve = [&](const std::string& model, const double max_cost,
+                   HighsInt& removed) {
+    Highs h;
+    h.setOptionValue("output_flag", dev_run);
+    h.setOptionValue("presolve_rule_logging", true);
+    h.setOptionValue("presolve_slack_singleton_max_cost", max_cost);
+    REQUIRE(h.readModel(std::string(HIGHS_DIR) + "/check/instances/" + model +
+                        ".mps") == HighsStatus::kOk);
+    REQUIRE(h.run() == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+    const HighsPresolveLog& log = h.getPresolveLog();
+    if (HighsInt(log.rule.size()) > kPresolveRuleZeroCostSingleton)
+      removed += log.rule[kPresolveRuleZeroCostSingleton].col_removed;
+    const HighsInfo& info = h.getInfo();
+    if (h.getLp().isMip()) return info.objective_function_value;
+    REQUIRE(info.num_primal_infeasibilities == 0);
+    REQUIRE(info.num_dual_infeasibilities == 0);
+    // The row duals must give the reduced costs of the original LP
+    const HighsSolution& solution = h.getSolution();
+    REQUIRE(solution.dual_valid);
+    const HighsLp& lp = h.getLp();
+    double max_error = 0;
+    for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++) {
+      double reduced_cost = lp.col_cost_[iCol];
+      for (HighsInt iEl = lp.a_matrix_.start_[iCol];
+           iEl < lp.a_matrix_.start_[iCol + 1]; iEl++)
+        reduced_cost -= lp.a_matrix_.value_[iEl] *
+                        solution.row_dual[lp.a_matrix_.index_[iEl]];
+      max_error =
+          std::max(max_error, std::abs(reduced_cost - solution.col_dual[iCol]));
+    }
+    REQUIRE(max_error < 1e-6 * std::max(1.0, std::abs(info.objective_function_value)));
+    return info.objective_function_value;
+  };
+  for (const std::string& model : lp_models) {
+    const double without = solve(model, 0.0, removed_without_rule);
+    const double with = solve(model, kHighsInf, removed_with_rule);
+    REQUIRE(std::abs(with - without) <= 1e-7 * std::max(1.0, std::abs(without)));
+  }
+  REQUIRE(removed_with_rule > removed_without_rule);
+  for (const std::string& model : mip_models) {
+    HighsInt removed = 0;
+    const double without = solve(model, 0.0, removed);
+    const double with = solve(model, kHighsInf, removed);
+    REQUIRE(std::abs(with - without) <= 2e-4 * std::max(1.0, std::abs(without)));
+  }
+}

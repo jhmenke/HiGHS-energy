@@ -17,9 +17,45 @@ HPresolve::Result HPresolve::zeroCostSingleton(
   // relax s out as its value can be determined in postsolve.
   // The row may now admit additional reductions afterwards.
   // Dual fixing already handles single-sided row case with fixings.
+  double dualShift = 0.0;
   if (model->integrality_[col] == HighsVarType::kInteger ||
-      model->col_cost_[col] != 0.0 || colsize[col] != 1) {
+      colsize[col] != 1) {
     return Result::kOk;
+  }
+  if (model->col_cost_[col] != 0.0) {
+    // A cheap slack (such as spill) in an equation: move its cost onto the
+    // row's other columns by subtracting a multiple of the equation from the
+    // objective, which changes it only by a constant on the feasible set,
+    // then relax the slack out as a zero-cost singleton. Postsolve adds the
+    // multiple to the row dual; reduced costs are unchanged.
+    if (options->presolve_slack_singleton_max_cost <= 0.0) return Result::kOk;
+    const HighsInt pos = colhead[col];
+    const HighsInt eqrow = Arow[pos];
+    if (!isEquation(eqrow)) return Result::kOk;
+    const double multiple = model->col_cost_[col] / Avalue[pos];
+    if (std::abs(multiple) > options->presolve_slack_singleton_max_cost)
+      return Result::kOk;
+    // The row dual of the new objective is smaller by the multiple. Shift its
+    // implied bounds, so that they stay consistent with the new costs in the
+    // implied dual row activity bounds of the row's columns. Implied bounds
+    // of other row duals derived from them stay valid, since c_k - a_k^T y
+    // is unchanged.
+    if (implRowDualUpper[eqrow] != kHighsInf)
+      changeImplRowDualUpper(eqrow, implRowDualUpper[eqrow] - multiple,
+                             rowDualUpperSource[eqrow]);
+    if (implRowDualLower[eqrow] != -kHighsInf)
+      changeImplRowDualLower(eqrow, implRowDualLower[eqrow] - multiple,
+                             rowDualLowerSource[eqrow]);
+    for (const HighsSliceNonzero& nz : getRowVector(eqrow)) {
+      if (nz.index() == col) continue;
+      model->col_cost_[nz.index()] -= multiple * nz.value();
+      if (std::abs(model->col_cost_[nz.index()]) <= options->small_matrix_value)
+        model->col_cost_[nz.index()] = 0.0;
+      markChangedCol(nz.index());
+    }
+    model->offset_ += multiple * model->row_lower_[eqrow];
+    model->col_cost_[col] = 0.0;
+    dualShift = multiple;
   }
   assert(!colDeleted[col]);
 
@@ -51,7 +87,8 @@ HPresolve::Result HPresolve::zeroCostSingleton(
 
   postsolve_stack.zeroCostSingleton(row, col, model->row_lower_[row],
                                     model->row_upper_[row], newRowLower,
-                                    newRowUpper, lb, ub, coef, getStoredRow());
+                                    newRowUpper, lb, ub, coef, getStoredRow(),
+                                    dualShift);
 
   changeRowLower(row, newRowLower);
   changeRowUpper(row, newRowUpper);

@@ -460,6 +460,7 @@ struct HighsOptionsStruct {
   HighsInt presolve_reduction_limit;
   HighsInt restart_presolve_reduction_limit;
   HighsInt presolve_substitution_maxfillin;
+  double presolve_slack_singleton_max_cost;
   HighsInt presolve_rule_off;
   HighsInt presolve_rule_test;
   bool presolve_rule_logging;
@@ -639,6 +640,7 @@ struct HighsOptionsStruct {
         presolve_reduction_limit(0),
         restart_presolve_reduction_limit(0),
         presolve_substitution_maxfillin(0),
+        presolve_slack_singleton_max_cost(0.0),
         presolve_rule_off(0),
         presolve_rule_test(0),
         presolve_rule_logging(false),
@@ -1726,6 +1728,13 @@ class HighsOptions : public HighsOptionsStruct {
         "Maximal fillin allowed for substitutions in presolve", advanced,
         &presolve_substitution_maxfillin, 0, 10, kHighsIInf);
     records.push_back(record_int);
+
+    record_double = new OptionRecordDouble(
+        "presolve_slack_singleton_max_cost",
+        "Presolve removes continuous singleton columns in equations whose cost "
+        "per unit of row activity is at most this (0: zero cost only)",
+        advanced, &presolve_slack_singleton_max_cost, 0.0, 0.0, kHighsInf);
+    records.push_back(record_double);
 
     record_double = new OptionRecordDouble(
         "factor_pivot_threshold", "Matrix factorization pivot threshold",
