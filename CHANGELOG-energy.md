@@ -42,6 +42,7 @@ Based on upstream `master` at `68b9b1726` (HiGHS 1.16.0).
   window MIP with 2.8M rows from 108 s to 97 s and a bound LP from 620 s to
   411 s, and a 672 h red-black run of such windows from 3554 s to 2707 s
   (−24 %) at the same cost.
+  ([#7](https://github.com/jhmenke/HiGHS-energy/pull/7))
 
 ### Changed
 
