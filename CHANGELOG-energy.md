@@ -53,6 +53,7 @@ Based on upstream `master` at `68b9b1726` (HiGHS 1.16.0).
   only took effect in the MIP presolve. On a unit commitment window MIP with
   2.8M rows, switching off the aggregator now takes the whole MIP from 136 s to
   108 s (−21 %); before this fix it gained about 2 %.
+  ([#6](https://github.com/jhmenke/HiGHS-energy/pull/6))
 
 - The root analytic-centre IPM now gets the remaining MIP time, at least 1 s.
   Before this it had no time limit, and with one thread the root node could run
