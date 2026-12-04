@@ -293,6 +293,9 @@ class HighsPostsolveStack {
     double coef;
     HighsInt col;
     HighsInt row;
+    // cost multiple of the row moved into the objective before the singleton
+    // was relaxed out: the row dual of the original problem is larger by this
+    double dualShift;
 
     void undo(const HighsOptions& options,
               const std::vector<Nonzero>& rowValues, HighsSolution& solution,
@@ -597,14 +600,15 @@ class HighsPostsolveStack {
   void zeroCostSingleton(HighsInt row, HighsInt col, double origRowLower,
                          double origRowUpper, double new_row_lb,
                          double new_row_ub, double lb, double ub, double coef,
-                         const HighsMatrixSlice<RowStorageFormat>& rowVec) {
+                         const HighsMatrixSlice<RowStorageFormat>& rowVec,
+                         double dualShift = 0.0) {
     rowValues.clear();
     for (const HighsSliceNonzero& rowVal : rowVec)
       rowValues.emplace_back(origColIndex[rowVal.index()], rowVal.value());
 
     reductionValues.push(ZeroObjSingletonContinuousCol{
         origRowLower, origRowUpper, new_row_lb, new_row_ub, lb, ub, coef,
-        origColIndex[col], origRowIndex[row]});
+        origColIndex[col], origRowIndex[row], dualShift});
     reductionValues.push(rowValues);
     reductionAdded(ReductionType::kZeroObjSingletonContinuousCol);
   }

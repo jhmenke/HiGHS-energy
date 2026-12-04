@@ -1759,6 +1759,8 @@ void HighsPostsolveStack::ZeroObjSingletonContinuousCol::undo(
     }
   }
   solution.col_value[col] = col_value;
+  if (solution.dual_valid && dualShift != 0.0)
+    solution.row_dual[row] += dualShift;
 }
 
 }  // namespace presolve
