@@ -500,7 +500,10 @@ class HPresolve {
   Result singletonColStuffing(HighsPostsolveStack& postsolve_stack,
                               HighsInt col);
 
-  Result zeroCostSingleton(HighsPostsolveStack& postsolve_stack, HighsInt col);
+  Result zeroCostSingleton(HighsPostsolveStack& postsolve_stack, HighsInt col,
+                           bool anyCost = false);
+
+  Result chainElimination(HighsPostsolveStack& postsolve_stack);
 
   Result enumerateSolutions(HighsPostsolveStack& postsolve_stack);
 

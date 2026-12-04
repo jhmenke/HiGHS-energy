@@ -2524,3 +2524,30 @@ TEST_CASE("presolve-slack-singleton-max-cost", "[highs_test_presolve]") {
     REQUIRE(std::abs(with - without) <= 2e-4 * std::max(1.0, std::abs(without)));
   }
 }
+
+TEST_CASE("presolve-chain-elimination", "[highs_test_presolve]") {
+  // Chain elimination (presolve_chain_elimination_max_len > 0) fires on these
+  // MIPs and must not change their status or optimal objective value
+  const std::vector<std::string> models = {
+      "dcmulti",    "egout",      "infeasible-mip1", "issue-2290",
+      "issue-2446", "issue-3170", "issue-3171"};
+  for (const std::string& model : models) {
+    HighsModelStatus status[2];
+    double objective[2];
+    for (HighsInt k = 0; k < 2; k++) {
+      Highs h;
+      h.setOptionValue("output_flag", dev_run);
+      h.setOptionValue("mip_rel_gap", 0.0);
+      h.setOptionValue("presolve_chain_elimination_max_len", k == 0 ? 0 : 8);
+      REQUIRE(h.readModel(std::string(HIGHS_DIR) + "/check/instances/" +
+                          model + ".mps") == HighsStatus::kOk);
+      h.run();
+      status[k] = h.getModelStatus();
+      objective[k] = h.getInfo().objective_function_value;
+    }
+    REQUIRE(status[1] == status[0]);
+    if (status[0] == HighsModelStatus::kOptimal)
+      REQUIRE(std::abs(objective[1] - objective[0]) <=
+              1e-6 * std::max(1.0, std::abs(objective[0])));
+  }
+}

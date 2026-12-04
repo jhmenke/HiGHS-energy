@@ -461,6 +461,7 @@ struct HighsOptionsStruct {
   HighsInt restart_presolve_reduction_limit;
   HighsInt presolve_substitution_maxfillin;
   double presolve_slack_singleton_max_cost;
+  HighsInt presolve_chain_elimination_max_len;
   HighsInt presolve_rule_off;
   HighsInt presolve_rule_test;
   bool presolve_rule_logging;
@@ -641,6 +642,7 @@ struct HighsOptionsStruct {
         restart_presolve_reduction_limit(0),
         presolve_substitution_maxfillin(0),
         presolve_slack_singleton_max_cost(0.0),
+        presolve_chain_elimination_max_len(0),
         presolve_rule_off(0),
         presolve_rule_test(0),
         presolve_rule_logging(false),
@@ -1735,6 +1737,13 @@ class HighsOptions : public HighsOptionsStruct {
         "per unit of row activity is at most this (0: zero cost only)",
         advanced, &presolve_slack_singleton_max_cost, 0.0, 0.0, kHighsInf);
     records.push_back(record_double);
+
+    record_int = new OptionRecordInt(
+        "presolve_chain_elimination_max_len",
+        "MIP presolve eliminates continuous columns of short chains of "
+        "equations whose rows have at most this many entries (0: off)",
+        advanced, &presolve_chain_elimination_max_len, 0, 0, kHighsIInf);
+    records.push_back(record_int);
 
     record_double = new OptionRecordDouble(
         "factor_pivot_threshold", "Matrix factorization pivot threshold",

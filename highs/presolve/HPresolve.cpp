@@ -4068,6 +4068,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
     bool trySparsify = !may_require_basis_postsolve_;
     bool tryProbing = mipsolver != nullptr;
     bool tryFourierMotzkin = mipsolver != nullptr;
+    bool tryChainElimination = mipsolver != nullptr;
     HighsInt numCliquesBeforeProbing = -1;
     bool domcolAfterProbingCalled = false;
     bool dependentEquationsCalled = mipsolver != nullptr;
@@ -4111,6 +4112,11 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
       }
 
       if (reducedToEmpty()) break;
+
+      if (tryChainElimination) {
+        HPRESOLVE_CHECKED_CALL(chainElimination(postsolve_stack));
+        tryChainElimination = false;
+      }
 
       if (this->allow_rule_[kPresolveRuleAggregator]) {
         HPRESOLVE_TIMED_CHECKED_CALL(kPresolveClockAggregator,

@@ -430,6 +430,7 @@ set(highs_sources
     presolve/HPresolveStrengthenIneq.cpp
     presolve/HPresolveUtils.cpp
     presolve/HPresolveVarBndAggregation.cpp
+    presolve/HPresolveChainElimination.cpp
     presolve/HPresolveZeroCostSingleton.cpp
     presolve/HPresolveTest.cpp
     presolve/ICrash.cpp

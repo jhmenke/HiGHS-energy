@@ -43,6 +43,19 @@ Based on upstream `master` at `68b9b1726` (HiGHS 1.16.0).
   411 s, and a 672 h red-black run of such windows from 3554 s to 2707 s
   (−24 %) at the same cost.
   ([#7](https://github.com/jhmenke/HiGHS-energy/pull/7))
+- Advanced option `presolve_chain_elimination_max_len` (default `0`: off). MIP
+  presolve makes one pass over continuous columns with 2 to 4 entries, all in
+  rows with at most this many entries, one of them an equation. Such a column
+  (for example a storage level in its level equations) is removed from its other
+  rows by adding a multiple of the equation, and then relaxed out of the equation
+  like a costed slack singleton, so the equation becomes a ranged row. Each row
+  takes part in at most one elimination per pass, so rows stay short; long rows
+  such as balance rows are left alone. Not available for LPs, since row
+  additions do not support basis postsolve. On a unit commitment window MIP with
+  2.8M rows (aggregator off, `presolve_slack_singleton_max_cost = 1`), value `8`
+  removes 24,399 columns and takes the MIP from 97 s to 89 s; a 672 h red-black
+  run of such windows went from 2707 s to 2653 s.
+  ([#8](https://github.com/jhmenke/HiGHS-energy/pull/8))
 
 ### Changed
 
