@@ -24,6 +24,17 @@ using std::min;
 using std::nth_element;
 using std::pair;
 
+// Experimental CHUZR penalty for leaving slacks on short rows.
+// Keep the true edge weights intact for DSE updates and accuracy checks.
+static double leavingWeight(const HEkk& ekk, HighsInt row, double weight) {
+  if (!ekk.options_->dual_simplex_short_row_penalty) return weight;
+  const HighsInt logical = ekk.basis_.basicIndex_[row] - ekk.lp_.num_col_;
+  if (logical < 0) return weight;
+  const auto& start = ekk.ar_matrix_.start_;
+  if (logical + 1 >= HighsInt(start.size())) return weight;
+  return start[logical + 1] - start[logical] <= 3 ? 16 * weight : weight;
+}
+
 void HEkkDualRHS::setup() {
   const HighsInt numRow = ekk_instance_.lp_.num_row_;
   workMark.resize(numRow);
@@ -66,7 +77,10 @@ void HEkkDualRHS::chooseNormal(HighsInt* chIndex) {
       for (HighsInt iRow = start; iRow < end; iRow++) {
         if (work_infeasibility[iRow] > kHighsZero) {
           const double myInfeas = work_infeasibility[iRow];
-          const double myWeight = edge_weight[iRow];
+          // The penalty can only demote a candidate.
+          if (bestMerit * edge_weight[iRow] >= myInfeas) continue;
+          const double myWeight =
+              leavingWeight(ekk_instance_, iRow, edge_weight[iRow]);
           //	  printf("Dense: Row %4" HIGHSINT_FORMAT " weight = %g\n", iRow,
           // myWeight);
           if (bestMerit * myWeight < myInfeas) {
@@ -90,7 +104,10 @@ void HEkkDualRHS::chooseNormal(HighsInt* chIndex) {
         HighsInt iRow = workIndex[i];
         if (work_infeasibility[iRow] > kHighsZero) {
           const double myInfeas = work_infeasibility[iRow];
-          const double myWeight = edge_weight[iRow];
+          // The penalty can only demote a candidate.
+          if (bestMerit * edge_weight[iRow] >= myInfeas) continue;
+          const double myWeight =
+              leavingWeight(ekk_instance_, iRow, edge_weight[iRow]);
           /*
           const double myMerit = myInfeas / myWeight;
           printf("CHUZR: iRow = %6" HIGHSINT_FORMAT "; Infeas = %11.4g; Weight =
@@ -398,7 +415,9 @@ void HEkkDualRHS::updateInfeasList(HVector* column) {
     for (HighsInt i = 0; i < columnCount; i++) {
       HighsInt iRow = variable_index[i];
       if (!workMark[iRow]) {
-        if (work_infeasibility[iRow] > edge_weight[iRow] * workCutoff) {
+        if (work_infeasibility[iRow] >
+            leavingWeight(ekk_instance_, iRow, edge_weight[iRow]) *
+                workCutoff) {
           workIndex[workCount++] = iRow;
           workMark[iRow] = true;
         }
@@ -456,7 +475,8 @@ void HEkkDualRHS::createInfeasList(double columnDensity) {
     double maxMerit = 0;
     for (HighsInt iRow = 0, iPut = 0; iRow < numRow; iRow++)
       if (workMark[iRow]) {
-        double myMerit = work_infeasibility[iRow] / edge_weight[iRow];
+        double myMerit = work_infeasibility[iRow] /
+                         leavingWeight(ekk_instance_, iRow, edge_weight[iRow]);
         if (maxMerit < myMerit) maxMerit = myMerit;
         dwork[iPut++] = -myMerit;
       }
@@ -468,7 +488,8 @@ void HEkkDualRHS::createInfeasList(double columnDensity) {
     fill_n(workMark.data(), numRow, false);
     workCount = 0;
     for (HighsInt iRow = 0; iRow < numRow; iRow++) {
-      if (work_infeasibility[iRow] >= edge_weight[iRow] * workCutoff) {
+      if (work_infeasibility[iRow] >=
+          leavingWeight(ekk_instance_, iRow, edge_weight[iRow]) * workCutoff) {
         workIndex[workCount++] = iRow;
         workMark[iRow] = true;
       }
@@ -481,7 +502,8 @@ void HEkkDualRHS::createInfeasList(double columnDensity) {
       workCount = icutoff;
       for (HighsInt i = icutoff; i < fullCount; i++) {
         HighsInt iRow = workIndex[i];
-        if (work_infeasibility[iRow] > edge_weight[iRow] * cutMerit) {
+        if (work_infeasibility[iRow] >
+            leavingWeight(ekk_instance_, iRow, edge_weight[iRow]) * cutMerit) {
           workIndex[workCount++] = iRow;
         } else {
           workMark[iRow] = false;
