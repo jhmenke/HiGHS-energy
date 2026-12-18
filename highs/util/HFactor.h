@@ -205,11 +205,16 @@ class HFactor {
 
   /**
    * @brief Solve \f$B\mathbf{x}=\mathbf{b}\f$ (FTRAN)
+   *
+   * For serial DSE only, pass the completed pivotal column as dse_column.
+   * In that case only solution entries on its support are guaranteed.
+   * The column must have distinct indices and must not alias the RHS.
    */
   void ftranCall(
       HVector& vector,                //!< RHS vector \f$\mathbf{b}\f$
       const double expected_density,  //!< Expected density of the result
-      HighsTimerClock* factor_timer_clock_pointer = NULL) const;
+      HighsTimerClock* factor_timer_clock_pointer = NULL,
+      const HVector* dse_column = nullptr) const;
 
   void ftranCall(std::vector<double>& vector,
                  HighsTimerClock* factor_timer_clock_pointer = NULL);
@@ -435,6 +440,14 @@ class HFactor {
   vector<double> lr_value;
 
   // Factor U
+  // Snapshot of the terminal U columns at inversion, keyed by pivot row.
+  vector<HighsBool> u_terminal;
+  vector<HighsInt> u_nonterminal;
+  // U restricted to nonterminal destinations, in the same relative
+  // order as the full columns, including after Forrest-Tomlin updates.
+  vector<HighsInt> dse_start, dse_end, dse_index;
+  vector<double> dse_value;
+  void appendDseColumn(HighsInt i);
   vector<HighsInt> u_pivot_lookup;
   vector<HighsInt> u_pivot_index;
   vector<double> u_pivot_value;
@@ -468,6 +481,8 @@ class HFactor {
   void buildReportRankDeficiency();
   void buildMarkSingC();
   void buildFinish();
+  void buildDseFilter();
+  void solveDseU(HVector& rhs, const HVector& column, bool sweep) const;
   void zeroCol(const HighsInt iCol, const double pivot_multiplier);
   void luClear();
   // Rebuild using refactor information
@@ -486,7 +501,8 @@ class HFactor {
   void btranL(HVector& vector, const double expected_density,
               HighsTimerClock* factor_timer_clock_pointer = NULL) const;
   void ftranU(HVector& vector, const double expected_density,
-              HighsTimerClock* factor_timer_clock_pointer = NULL) const;
+              HighsTimerClock* factor_timer_clock_pointer = NULL,
+              const HVector* dse_column = nullptr) const;
   void btranU(HVector& vector, const double expected_density,
               HighsTimerClock* factor_timer_clock_pointer = NULL) const;
 

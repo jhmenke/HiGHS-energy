@@ -670,3 +670,110 @@ TEST_CASE("study-factor", "[highs_test_factor]") {
   heading(text);
   REQUIRE(updateOk(kOrthogonalTo2, pivot_row));
 }
+
+TEST_CASE("DSE-terminal-pivots", "[highs_test_factor]") {
+  // A single structural column feeds 65 basic logicals. The second
+  // column can replace a logical, turning its row into an intermediate.
+  const HighsInt n = 768;
+  HighsSparseMatrix a;
+  a.num_row_ = n;
+  a.num_col_ = 2;
+  a.format_ = MatrixFormat::kColwise;
+  a.start_ = {0, 66, 68};
+  for (HighsInt i = 0; i <= 64; ++i) {
+    a.index_.push_back(i);
+    a.value_.push_back(1);
+  }
+  // Removing the first logical moves the last entry into its slot.
+  a.index_.push_back(512);
+  a.value_.push_back(3);
+  a.index_.push_back(1);
+  a.value_.push_back(1);
+  a.index_.push_back(2);
+  a.value_.push_back(2);
+  std::vector<HighsInt> basis(n);
+  basis[0] = 0;
+  for (HighsInt i = 1; i < n; ++i) basis[i] = a.num_col_ + i;
+  HFactor f;
+  f.setup(a, basis);
+  REQUIRE(f.build() == 0);
+
+  HVector column, full, partial;
+  column.setup(n);
+  full.setup(n);
+  partial.setup(n);
+  bool expect_filter = true;
+  auto compare = [&](HighsInt wanted, double density) {
+    column.clear();
+    // Request an interior pivot and multiple terminal values together.
+    for (HighsInt row : {wanted, HighsInt{0}, HighsInt{3}}) {
+      column.index[column.count++] = row;
+      column.array[row] = 1;
+    }
+    for (auto v : {&full, &partial}) {
+      v->clear();
+      for (HighsInt i : {0, 1, 64, 80}) {
+        v->index[v->count++] = i;
+        v->array[i] = i + 1;
+      }
+    }
+    f.ftranCall(full, density);
+    f.ftranCall(partial, density, nullptr, &column);
+    for (HighsInt j = 0; j < column.count; ++j) {
+      const HighsInt row = column.index[j];
+      REQUIRE(partial.array[row] == full.array[row]);
+    }
+    REQUIRE(partial.synthetic_tick == full.synthetic_tick);
+    if (expect_filter)
+      REQUIRE(partial.count < full.count);
+    else
+      REQUIRE(partial.count == full.count);
+    partial.clear();
+    REQUIRE(std::all_of(partial.array.begin(), partial.array.end(),
+                        [](double value) { return value == 0; }));
+    REQUIRE(std::all_of(partial.cwork.begin(), partial.cwork.end(),
+                        [](HighsBool mark) { return !mark; }));
+  };
+  compare(2, 0);
+  compare(64, 0);
+  compare(80, 1);
+  compare(512, 0);
+  compare(512, 1);
+  compare(513, 0);
+  HighsInt leaving = 1;
+  full.clear();
+  full.index[full.count++] = leaving;
+  full.array[leaving] = 1;
+  full.packFlag = true;
+  f.btranCall(full, 0);
+  column.clear();
+  a.collectAj(column, 1, 1);
+  column.packFlag = true;
+  f.ftranCall(column, 0);
+  basis[leaving] = 1;
+  HighsInt rebuild = 0;
+  f.update(&column, &full, &leaving, &rebuild);
+  compare(2, 0);
+  compare(1, 0);
+  compare(64, 1);
+  compare(512, 0);
+  compare(512, 1);
+
+  // The restored representation has no cached terminal classification.
+  f.setInvert(f.getInvert());
+  expect_filter = false;
+  compare(2, 0);
+  compare(512, 1);
+
+  // Reusing the factor with short columns must bypass the cached U.
+  a.num_col_ = 1;
+  a.start_ = {0, 63};
+  a.index_.resize(63);
+  a.value_.resize(63);
+  basis[0] = 0;
+  for (HighsInt i = 1; i < n; ++i) basis[i] = a.num_col_ + i;
+  f.setup(a, basis);
+  REQUIRE(f.build() == 0);
+  compare(2, 0);
+  compare(2, 1);
+}

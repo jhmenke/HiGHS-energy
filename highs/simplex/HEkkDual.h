@@ -209,11 +209,10 @@ class HEkkDual {
   void updateFtranBFRT();
 
   /**
-   * @brief Compute the std::vector required to update DSE weights - being
-   * FTRAN applied to the pivotal column (FTRAN-DSE)
+   * @brief Apply FTRAN to the pivotal row to update DSE weights.
+   * Only the serial solver already knows the pivotal column's support.
    */
-  void updateFtranDSE(HVector* DSE_Vector  //!< Pivotal column as RHS for FTRAN
-  );
+  void updateFtranDSE(HVector* DSE_Vector, const HVector* column = nullptr);
   /**
    * @brief Compare the pivot value computed row-wise and column-wise
    * and determine whether reinversion is advisable

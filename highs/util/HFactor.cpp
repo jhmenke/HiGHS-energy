@@ -62,7 +62,9 @@ static void solveHyper(const HighsInt h_size, const HighsInt* h_lookup,
                        const HighsInt* h_pivot_index,
                        const double* h_pivot_value, const HighsInt* h_start,
                        const HighsInt* h_end, const HighsInt* h_index,
-                       const double* h_value, HVector* rhs) {
+                       const double* h_value, HVector* rhs,
+                       const HighsInt* orig_start = nullptr,
+                       const HighsInt* orig_end = nullptr) {
   HighsInt rhs_count = rhs->count;
   HighsInt* rhs_index = rhs->index.data();
   double* rhs_array = rhs->array.data();
@@ -102,7 +104,9 @@ static void solveHyper(const HighsInt h_size, const HighsInt* h_lookup,
           Hk = h_start[Hi];
           if (Hi >= h_size) {
             count_pivot++;
-            count_entry += h_end[Hi] - h_start[Hi];
+            // Preserve the update clock when traversing the reduced U.
+            count_entry += orig_start ? orig_end[Hi] - orig_start[Hi]
+                                      : h_end[Hi] - h_start[Hi];
           }
         }
       } else {
@@ -461,12 +465,13 @@ HighsInt HFactor::build(HighsTimerClock* factor_timer_clock_pointer) {
 }
 
 void HFactor::ftranCall(HVector& vector, const double expected_density,
-                        HighsTimerClock* factor_timer_clock_pointer) const {
+                        HighsTimerClock* factor_timer_clock_pointer,
+                        const HVector* dse_column) const {
   const bool use_indices = vector.count >= 0;
   FactorTimer factor_timer;
   factor_timer.start(FactorFtran, factor_timer_clock_pointer);
   ftranL(vector, expected_density, factor_timer_clock_pointer);
-  ftranU(vector, expected_density, factor_timer_clock_pointer);
+  ftranU(vector, expected_density, factor_timer_clock_pointer, dse_column);
   // Possibly find the indices in order
   if (use_indices) vector.reIndex();
   factor_timer.stop(FactorFtran, factor_timer_clock_pointer);
@@ -520,6 +525,8 @@ void HFactor::update(HVector* aq, HVector* ep, HighsInt* iRow, HighsInt* hint) {
   this->refactor_info_.clear();
   // Special case
   if (aq->next) {
+    // Collective updates invalidate the snapshot until the next INVERT.
+    u_terminal.clear();
     updateCFT(aq, ep, iRow);
     return;
   }
@@ -1549,6 +1556,8 @@ void HFactor::buildFinish() {
   u_last_p.assign(&u_start[1], &u_start[num_row + 1]);
   u_start.resize(num_row);
 
+  buildDseFilter();
+
   // UR space
   HighsInt u_countX = u_index.size();
   HighsInt ur_stuff_size = update_method == kUpdateMethodFt ? 5 : 0;
@@ -1755,8 +1764,116 @@ void HFactor::btranL(HVector& rhs, const double expected_density,
   factor_timer.stop(FactorBtranLower, factor_timer_clock_pointer);
 }
 
+// Only build a second column representation when long input columns
+// can generate significant work. Short sparse models use the ordinary
+// solves and pay no storage overhead for the additional entries.
+void HFactor::buildDseFilter() {
+  u_terminal.clear();
+  u_nonterminal.clear();
+  if (update_method != kUpdateMethodFt || !a_matrix_valid || num_row <= 0)
+    return;
+  HighsInt long_entries = 0;
+  for (HighsInt j = 0; j < num_col; ++j) {
+    const HighsInt length = a_start[j + 1] - a_start[j];
+    if (length >= 64) long_entries += length;
+    if (long_entries >= num_row / 16) break;
+  }
+  if (!long_entries || long_entries < num_row / 16) return;
+
+  // Only original pivots are candidates. A Forrest-Tomlin update deletes
+  // entries from existing U columns and appends the replacement pivot.
+  u_terminal.resize(num_row);
+  for (HighsInt i = 0; i < num_row; ++i) {
+    u_terminal[u_pivot_index[i]] = u_start[i] == u_last_p[i];
+    if (u_start[i] != u_last_p[i]) u_nonterminal.push_back(i);
+  }
+
+  // A mostly nonterminal factor would duplicate too much of U.
+  if (u_nonterminal.size() > size_t(num_row / 2)) {
+    u_terminal.clear();
+    return;
+  }
+  dse_start.clear();
+  dse_end.clear();
+  dse_index.clear();
+  dse_value.clear();
+  dse_start.reserve(num_row + kUFactorExtraVectors);
+  dse_end.reserve(num_row + kUFactorExtraVectors);
+  for (HighsInt i = 0; i < num_row; ++i) appendDseColumn(i);
+}
+
+void HFactor::appendDseColumn(HighsInt i) {
+  dse_start.push_back(dse_index.size());
+  for (HighsInt k = u_start[i]; k < u_last_p[i]; ++k) {
+    if (u_terminal[u_index[k]]) continue;
+    dse_index.push_back(u_index[k]);
+    dse_value.push_back(u_value[k]);
+  }
+  dse_end.push_back(dse_index.size());
+}
+
+void HFactor::solveDseU(HVector& rhs, const HVector& column, bool sweep) const {
+  double* x = rhs.array.data();
+  HighsInt count = 0;
+  for (HighsInt j = 0; j < rhs.count; ++j) {
+    const HighsInt row = rhs.index[j];
+    if (!u_terminal[row])
+      rhs.index[count++] = row;
+    else if (!column.array[row])
+      x[row] = 0;
+  }
+  rhs.count = count;
+  if (sweep) {
+    count = 0;
+    double tick = 0;
+    auto visit = [&](HighsInt i) {
+      const HighsInt row = u_pivot_index[i];
+      if (row < 0) return;
+      if (!(fabs(x[row]) > kHighsTiny)) {
+        x[row] = 0;
+        return;
+      }
+      x[row] /= u_pivot_value[i];
+      const double value = x[row];
+      rhs.index[count++] = row;
+      if (i >= num_row) tick += u_last_p[i] - u_start[i];
+      for (HighsInt k = dse_start[i]; k < dse_end[i]; ++k)
+        x[dse_index[k]] -= value * dse_value[k];
+    };
+    for (HighsInt i = u_pivot_index.size(); i-- > num_row;) visit(i);
+    for (auto it = u_nonterminal.rbegin(); it != u_nonterminal.rend(); ++it)
+      visit(*it);
+    rhs.count = count;
+    rhs.synthetic_tick += tick * 15 + (u_pivot_index.size() - num_row) * 10;
+  } else {
+    solveHyper(num_row, u_pivot_lookup.data(), u_pivot_index.data(),
+               u_pivot_value.data(), dse_start.data(), dse_end.data(),
+               dse_index.data(), dse_value.data(), &rhs, u_start.data(),
+               u_last_p.data());
+  }
+
+  // No terminal is a source in U. Only gather requested terminal values
+  // from the existing row-wise representation after interior pivots finish.
+  for (HighsInt j = 0; j < column.count; ++j) {
+    const HighsInt row = column.index[j];
+    if (!u_terminal[row]) continue;
+    const HighsInt i = u_pivot_lookup[row];
+    // UR is initially in ascending pivot order. FT may exchange entries,
+    // so the sum can round differently from a full column traversal.
+    double v = x[row];
+    for (HighsInt k = ur_lastp[i]; k-- > ur_start[i];)
+      v -= x[ur_index[k]] * ur_value[k];
+    if (fabs(v) > kHighsTiny) {
+      x[row] = v / u_pivot_value[i];
+      rhs.index[rhs.count++] = row;
+    } else
+      x[row] = 0;
+  }
+}
+
 void HFactor::ftranU(HVector& rhs, const double expected_density,
-                     HighsTimerClock* factor_timer_clock_pointer) const {
+                     HighsTimerClock* factor_timer_clock_pointer,
+                     const HVector* dse_column) const {
   assert(rhs.count >= 0);
   FactorTimer factor_timer;
   factor_timer.start(FactorFtranUpper, factor_timer_clock_pointer);
@@ -1782,6 +1899,9 @@ void HFactor::ftranU(HVector& rhs, const double expected_density,
   const double current_density = 1.0 * rhs.count * inv_num_row;
   const bool sparse_solve = rhs.count < 0 || current_density > kHyperCancel ||
                             expected_density > kHyperFtranU;
+  const bool filtered = dse_column && dse_column->count >= 0 &&
+                        rhs.count >= 0 && num_row > 0 &&
+                        u_terminal.size() == size_t(num_row);
   if (sparse_solve) {
     const bool report_ftran_upper_sparse =
         false;  // current_density < kHyperCancel;
@@ -1793,44 +1913,48 @@ void HFactor::ftranU(HVector& rhs, const double expected_density,
     else
       use_clock = FactorFtranUpperSps0;
     factor_timer.start(use_clock, factor_timer_clock_pointer);
-    // Alias to non constant
-    double rhs_synthetic_tick = 0;
-    // Alias to RHS
-    HighsInt* rhs_index = rhs.index.data();
-    double* rhs_array = rhs.array.data();
-    // Alias to factor U
-    const HighsInt* u_start = this->u_start.data();
-    const HighsInt* u_end = this->u_last_p.data();
-    const HighsInt* u_index = this->u_index.data();
-    const double* u_value = this->u_value.data();
-    // Local accumulation of RHS count
-    HighsInt rhs_count = 0;
-    // Transform
-    HighsInt u_pivot_count = u_pivot_index.size();
-    for (HighsInt i_logic = u_pivot_count - 1; i_logic >= 0; i_logic--) {
-      // Skip void
-      if (u_pivot_index[i_logic] == -1) continue;
-      // Normal part
-      const HighsInt pivotRow = u_pivot_index[i_logic];
-      double pivot_multiplier = rhs_array[pivotRow];
-      if (fabs(pivot_multiplier) > kHighsTiny) {
-        pivot_multiplier /= u_pivot_value[i_logic];
-        rhs_index[rhs_count++] = pivotRow;
-        rhs_array[pivotRow] = pivot_multiplier;
-        const HighsInt start = u_start[i_logic];
-        const HighsInt end = u_end[i_logic];
-        if (i_logic >= num_row) {
-          rhs_synthetic_tick += (end - start);
-        }
-        for (HighsInt k = start; k < end; k++)
-          rhs_array[u_index[k]] -= pivot_multiplier * u_value[k];
-      } else
-        rhs_array[pivotRow] = 0;
+    if (filtered) {
+      solveDseU(rhs, *dse_column, true);
+    } else {
+      // Alias to non constant
+      double rhs_synthetic_tick = 0;
+      // Alias to RHS
+      HighsInt* rhs_index = rhs.index.data();
+      double* rhs_array = rhs.array.data();
+      // Alias to factor U
+      const HighsInt* u_start = this->u_start.data();
+      const HighsInt* u_end = this->u_last_p.data();
+      const HighsInt* u_index = this->u_index.data();
+      const double* u_value = this->u_value.data();
+      // Local accumulation of RHS count
+      HighsInt rhs_count = 0;
+      // Transform
+      HighsInt u_pivot_count = u_pivot_index.size();
+      for (HighsInt i_logic = u_pivot_count - 1; i_logic >= 0; i_logic--) {
+        // Skip void
+        if (u_pivot_index[i_logic] == -1) continue;
+        // Normal part
+        const HighsInt pivotRow = u_pivot_index[i_logic];
+        double pivot_multiplier = rhs_array[pivotRow];
+        if (fabs(pivot_multiplier) > kHighsTiny) {
+          pivot_multiplier /= u_pivot_value[i_logic];
+          rhs_index[rhs_count++] = pivotRow;
+          rhs_array[pivotRow] = pivot_multiplier;
+          const HighsInt start = u_start[i_logic];
+          const HighsInt end = u_end[i_logic];
+          if (i_logic >= num_row) {
+            rhs_synthetic_tick += (end - start);
+          }
+          for (HighsInt k = start; k < end; k++)
+            rhs_array[u_index[k]] -= pivot_multiplier * u_value[k];
+        } else
+          rhs_array[pivotRow] = 0;
+      }
+      // Save the count
+      rhs.count = rhs_count;
+      rhs.synthetic_tick +=
+          rhs_synthetic_tick * 15 + (u_pivot_count - num_row) * 10;
     }
-    // Save the count
-    rhs.count = rhs_count;
-    rhs.synthetic_tick +=
-        rhs_synthetic_tick * 15 + (u_pivot_count - num_row) * 10;
     factor_timer.stop(use_clock, factor_timer_clock_pointer);
     if (report_ftran_upper_sparse) {
       const double final_density = 1.0 * rhs.count * inv_num_row;
@@ -1856,9 +1980,13 @@ void HFactor::ftranU(HVector& rhs, const double expected_density,
     factor_timer.start(use_clock, factor_timer_clock_pointer);
     const HighsInt* u_index = this->u_index.data();
     const double* u_value = this->u_value.data();
-    solveHyper(num_row, u_pivot_lookup.data(), u_pivot_index.data(),
-               u_pivot_value.data(), u_start.data(), u_last_p.data(),
-               &u_index[0], &u_value[0], &rhs);
+    if (filtered) {
+      solveDseU(rhs, *dse_column, false);
+    } else {
+      solveHyper(num_row, u_pivot_lookup.data(), u_pivot_index.data(),
+                 u_pivot_value.data(), u_start.data(), u_last_p.data(),
+                 &u_index[0], &u_value[0], &rhs);
+    }
     factor_timer.stop(use_clock, factor_timer_clock_pointer);
   }
   if (update_method == kUpdateMethodPf) {
@@ -2419,6 +2547,9 @@ void HFactor::updateFT(HVector* aq, HVector* ep, HighsInt iRow
   HighsInt p_logic = u_pivot_lookup[iRow];
   double pivot = u_pivot_value[p_logic];
   double alpha = aq->array[iRow];
+  const bool compact = num_row > 0 && u_terminal.size() == size_t(num_row);
+  const bool remove_interior = compact && !u_terminal[iRow];
+  if (compact) u_terminal[iRow] = false;
   u_pivot_index[p_logic] = -1;
 
   // Delete pivotal row from U
@@ -2432,6 +2563,19 @@ void HFactor::updateFT(HVector* aq, HVector* ep, HighsInt iRow
     // Put last to find, and delete last
     u_index[i_find] = u_index[i_last];
     u_value[i_find] = u_value[i_last];
+    // Rebuild if either the removed or the swapped-in entry was an
+    // interior edge. Preserve the order of the full traversal.
+    if (compact && (remove_interior ||
+                    (i_find != i_last && !u_terminal[u_index[i_find]]))) {
+      HighsInt pos = dse_start[i_logic];
+      for (HighsInt j = u_start[i_logic]; j < i_last; ++j) {
+        if (u_terminal[u_index[j]]) continue;
+        dse_index[pos] = u_index[j];
+        dse_value[pos++] = u_value[j];
+      }
+      assert(pos == dse_end[i_logic] - int(remove_interior));
+      dse_end[i_logic] = pos;
+    }
   }
 
   // Delete pivotal column from UR
@@ -2456,6 +2600,7 @@ void HFactor::updateFT(HVector* aq, HVector* ep, HighsInt iRow
       u_value.push_back(aq->packValue[i]);
     }
   u_last_p.push_back(u_index.size());
+  if (compact) appendDseColumn(u_start.size() - 1);
   HighsInt u_startX = u_start.back();
   HighsInt u_endX = u_last_p.back();
   u_total_x += u_endX - u_startX + 1;
@@ -2661,6 +2806,8 @@ void HFactor::setInvert(const InvertibleRepresentation& invert) {
   this->lr_index = invert.lr_index;
   this->lr_value = invert.lr_value;
 
+  // The restored representation has its own pivot order.
+  u_terminal.clear();
   this->u_pivot_lookup = invert.u_pivot_lookup;
   this->u_pivot_index = invert.u_pivot_index;
   this->u_pivot_value = invert.u_pivot_value;

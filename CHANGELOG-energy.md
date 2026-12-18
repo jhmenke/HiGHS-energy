@@ -59,6 +59,11 @@ Based on upstream `master` at `68b9b1726` (HiGHS 1.16.0).
 
 ### Changed
 
+- Skip unused terminal U pivots when computing serial dual steepest-edge
+  weights on models with many long columns. Gathering the requested
+  terminal values by row can change floating-point summation order.
+  The reduced vector density can also change the simplex path.
+
 - Feasibility jump stops after `max(1 s, 5 % of the time left)` when a time limit
   is set. On a unit commitment MIP it had run for about 600 s without finding a
   solution. ([#4](https://github.com/jhmenke/HiGHS-energy/pull/4))

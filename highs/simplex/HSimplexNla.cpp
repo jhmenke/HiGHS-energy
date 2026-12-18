@@ -115,8 +115,10 @@ void HSimplexNla::btranInScaledSpace(
 
 void HSimplexNla::ftranInScaledSpace(
     HVector& rhs, const double expected_density,
-    HighsTimerClock* factor_timer_clock_pointer) const {
-  factor_.ftranCall(rhs, expected_density, factor_timer_clock_pointer);
+    HighsTimerClock* factor_timer_clock_pointer,
+    const HVector* dse_column) const {
+  factor_.ftranCall(rhs, expected_density, factor_timer_clock_pointer,
+                    dse_column);
 }
 
 void HSimplexNla::update(HVector* aq, HVector* ep, HighsInt* iRow,
