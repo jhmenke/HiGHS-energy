@@ -372,6 +372,9 @@ struct HighsOptionsStruct {
   HighsInt user_bound_scale;
   HighsInt highs_debug_level;
   HighsInt highs_analysis_level;
+
+  HighsInt solver_select_strategy;
+  bool solver_select_require_basis;
   HighsInt simplex_strategy;
   HighsInt simplex_scale_strategy;
   HighsInt simplex_crash_strategy;
@@ -381,6 +384,7 @@ struct HighsOptionsStruct {
   HighsInt simplex_update_limit;
   HighsInt simplex_min_concurrency;
   HighsInt simplex_max_concurrency;
+  HighsInt simplex_callback_frequency;
 
   std::string log_file;
   // Three bools are deprecated: remove in V2.0
@@ -409,6 +413,7 @@ struct HighsOptionsStruct {
   HighsInt hipo_parallel_force;
   HighsInt hipo_parallel_forbid;
   bool hipo_serial_blas;
+  bool hipo_stop_if_no_memory;
 
   // Options for PDLP solver
   HighsInt pdlp_features_off;
@@ -522,7 +527,7 @@ struct HighsOptionsStruct {
   bool mip_heuristic_run_zi_round;
   bool mip_heuristic_run_shifting;
   bool mip_heuristic_run_uc_rounding;
-  bool mip_root_analytic_centre;
+  bool mip_find_analytic_centre;
   double mip_min_logging_interval;
   std::string mip_lp_solver;
   std::string mip_ipm_solver;
@@ -571,6 +576,8 @@ struct HighsOptionsStruct {
         user_bound_scale(0),
         highs_debug_level(0),
         highs_analysis_level(0),
+        solver_select_strategy(0),
+        solver_select_require_basis(false),
         simplex_strategy(0),
         simplex_scale_strategy(0),
         simplex_crash_strategy(0),
@@ -580,6 +587,7 @@ struct HighsOptionsStruct {
         simplex_update_limit(0),
         simplex_min_concurrency(0),
         simplex_max_concurrency(0),
+        simplex_callback_frequency(0),
         log_file(""),
         write_model_to_file(false),
         write_presolved_model_to_file(false),
@@ -601,6 +609,7 @@ struct HighsOptionsStruct {
         hipo_parallel_force(0),
         hipo_parallel_forbid(0),
         hipo_serial_blas(true),
+        hipo_stop_if_no_memory(false),
         pdlp_features_off(0),
         pdlp_iteration_limit(0),
         pdlp_scaling_mode(0),
@@ -700,7 +709,7 @@ struct HighsOptionsStruct {
         mip_heuristic_run_zi_round(false),
         mip_heuristic_run_shifting(false),
         mip_heuristic_run_uc_rounding(false),
-        mip_root_analytic_centre(true),
+        mip_find_analytic_centre(false),
         mip_min_logging_interval(0.0),
         mip_lp_solver(""),
         mip_ipm_solver(""),
@@ -919,6 +928,27 @@ class HighsOptions : public HighsOptionsStruct {
         kHighsAnalysisLevelMax);
     records.push_back(record_int);
 
+    // Strategies 3 to 8 are for development, so aren't in the description.
+    // They can still be set, as can advanced options. See
+    // util/HighsSolverSelect.h
+    record_int = new OptionRecordInt(
+        "solver_select_strategy",
+        "Strategy for automatic LP solver selection when solver is "
+        "\"choose\" and, for LPs without a basis in the MIP solver, when "
+        "mip_lp_solver is \"choose\": 0 => Simplex only; 1 => "
+        "Fitted model on columns, rows and nonzeros; 2 => Fitted model on "
+        "ranked features",
+        advanced, &solver_select_strategy, 0, 0, 8);
+    records.push_back(record_int);
+
+    record_bool =
+        new OptionRecordBool("solver_select_require_basis",
+                             "Require a basis from automatic solver selection: "
+                             "simplex is used if the selected IPM solver "
+                             "doesn't yield one or reaches its iteration limit",
+                             now_advanced, &solver_select_require_basis, false);
+    records.push_back(record_bool);
+
     record_int = new OptionRecordInt(
         "simplex_strategy",
         "Strategy for simplex solver 0 => Choose; 1 => Dual (serial); 2 => "
@@ -987,6 +1017,13 @@ class HighsOptions : public HighsOptionsStruct {
                             "Maximum level of concurrency in parallel simplex",
                             advanced, &simplex_max_concurrency, 1,
                             kSimplexConcurrencyLimit, kSimplexConcurrencyLimit);
+    records.push_back(record_int);
+
+    record_int =
+        new OptionRecordInt("simplex_callback_frequency",
+                            "Frequency of the (per-iteration) simplex callback",
+                            advanced, &simplex_callback_frequency, 1,
+                            kSimplexCallbackFrequencyDefault, kHighsIInf);
     records.push_back(record_int);
 
     record_bool =
@@ -1292,11 +1329,12 @@ class HighsOptions : public HighsOptionsStruct {
                              "Use the unit commitment chain rounding heuristic",
                              advanced, &mip_heuristic_run_uc_rounding, true);
     records.push_back(record_bool);
+
     record_bool = new OptionRecordBool(
-        "mip_root_analytic_centre",
-        "Compute the analytic centre of the root LP (used by central "
-        "rounding and fixing)",
-        advanced, &mip_root_analytic_centre, true);
+        "mip_find_analytic_centre",
+        "Compute the analytic centre at the root node. If false, centre-based "
+        "variable fixing and the central rounding heuristic are not used",
+        advanced, &mip_find_analytic_centre, true);
     records.push_back(record_bool);
 
     record_bool = new OptionRecordBool(
@@ -1327,7 +1365,9 @@ class HighsOptions : public HighsOptionsStruct {
     record_string =
         new OptionRecordString(kMipLpSolverString,
                                "MIP LP solver: \"choose\", \"simplex\", "
-                               "\"ipm\", \"ipx\" or \"hipo\"",
+                               "\"ipm\", \"ipx\" or \"hipo\". Only "
+                               "\"choose\" allows solver_select_strategy to "
+                               "act",
                                advanced, &mip_lp_solver, kHighsChooseString);
     records.push_back(record_string);
 
@@ -1395,6 +1435,12 @@ class HighsOptions : public HighsOptionsStruct {
         "hipo_block_size", "Block size for dense linear algebra within HiPO",
         advanced, &hipo_block_size, 0, 128, kHighsIInf);
     records.push_back(record_int);
+
+    record_bool = new OptionRecordBool(
+        "hipo_stop_if_no_memory",
+        "Stop HiPO if its predicted memory use exceeds what is available",
+        now_advanced, &hipo_stop_if_no_memory, false);
+    records.push_back(record_bool);
 
     record_bool = new OptionRecordBool(
         "hipo_serial_blas",

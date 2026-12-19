@@ -11,7 +11,7 @@ request that made the change.
 
 ## Unreleased
 
-Based on upstream `master` at `68b9b1726` (HiGHS 1.16.0).
+Based on upstream `master` at `ae2dc9ee9` (HiGHS 1.16.0 and later).
 
 ### Experimental
 
@@ -22,6 +22,7 @@ Based on upstream `master` at `68b9b1726` (HiGHS 1.16.0).
   leaving candidates, which leads to dense bases on flow-based LPs. On three
   six-week flow-based LPs, together with the terminal pivot filter, it cut the
   solve time to 31–40 % of master. This can change the simplex path.
+  ([#10](https://github.com/jhmenke/HiGHS-energy/pull/10))
 
 ### Added
 
@@ -37,9 +38,6 @@ Based on upstream `master` at `68b9b1726` (HiGHS 1.16.0).
   best solution is 0.1–0.3 % above the root bound. The existing root heuristics
   reach about 1.1 % or find nothing.
   ([#2](https://github.com/jhmenke/HiGHS-energy/pull/2))
-- Advanced option `mip_root_analytic_centre` (default `true`), which skips the
-  root analytic-centre computation when `false`. Before this, the computation
-  always ran. ([#2](https://github.com/jhmenke/HiGHS-energy/pull/2))
 - Advanced option `presolve_slack_singleton_max_cost` (default `0`, which
   keeps the old behaviour). Presolve removes a continuous singleton column with
   cost c and coefficient a in an equation if |c/a| is at most this value. It
@@ -73,18 +71,21 @@ Based on upstream `master` at `68b9b1726` (HiGHS 1.16.0).
   weights on models with many long columns. Gathering the requested
   terminal values by row can change floating-point summation order.
   The reduced vector density can also change the simplex path.
+  ([#9](https://github.com/jhmenke/HiGHS-energy/pull/9))
 
 - Feasibility jump stops after `max(1 s, 5 % of the time left)` when a time limit
   is set. On a unit commitment MIP it had run for about 600 s without finding a
   solution. ([#4](https://github.com/jhmenke/HiGHS-energy/pull/4))
-- `cliquePartition` finds a variable's neighbours through the clique lists
-  instead of testing every candidate pair, which took time quadratic in the
-  number of binaries. The partition is unchanged. MIP setup on a unit commitment
-  model fell from 368 s to 0.0 s.
-  ([#3](https://github.com/jhmenke/HiGHS-energy/pull/3))
 - `setupIntCols` computes the lock and clique scores once per column instead of
   in every sort comparison. The order is unchanged, and no measurable effect was
   seen. ([#1](https://github.com/jhmenke/HiGHS-energy/pull/1))
+
+### Removed
+
+- The advanced option `mip_root_analytic_centre` (#2). Upstream's
+  `mip_find_analytic_centre` does the same, with the same default `true`.
+- The fork's clique-list neighbour search in `cliquePartition` (#3). Upstream
+  now finds the neighbours through the cliques in the same way.
 
 ### Fixed
 
