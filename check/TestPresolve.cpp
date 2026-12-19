@@ -2628,3 +2628,38 @@ TEST_CASE("presolve-chain-elimination", "[highs_test_presolve]") {
               1e-6 * std::max(1.0, std::abs(objective[0])));
   }
 }
+
+TEST_CASE("presolve-round-near-fixed-columns", "[highs_test_presolve]") {
+  // A column whose bounds are apart by less than the primal feasibility
+  // tolerance is fixed only with presolve_round_near_fixed_columns
+  HighsLp lp;
+  lp.num_col_ = 3;
+  lp.num_row_ = 3;
+  lp.col_cost_ = {1, 2, 3};
+  lp.col_lower_ = {0, 0, 0};
+  lp.col_upper_ = {1e-9, 10, 10};
+  lp.row_lower_ = {1, -kHighsInf, -2};
+  lp.row_upper_ = {kHighsInf, 4, kHighsInf};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.start_ = {0, 3, 6, 9};
+  lp.a_matrix_.index_ = {0, 1, 2, 0, 1, 2, 0, 1, 2};
+  lp.a_matrix_.value_ = {1, 1, 1, 1, 2, -1, 1, 3, 1};
+  auto presolved_cols = [&](const bool round, double& objective) {
+    Highs h;
+    h.setOptionValue("output_flag", dev_run);
+    h.setOptionValue("presolve_round_near_fixed_columns", round);
+    REQUIRE(h.passModel(lp) == HighsStatus::kOk);
+    REQUIRE(h.presolve() == HighsStatus::kOk);
+    const HighsInt num_col = h.getPresolvedLp().num_col_;
+    REQUIRE(h.run() == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+    objective = h.getInfo().objective_function_value;
+    return num_col;
+  };
+  double without = 0;
+  double with = 0;
+  const HighsInt cols_without = presolved_cols(false, without);
+  const HighsInt cols_with = presolved_cols(true, with);
+  REQUIRE(cols_with < cols_without);
+  REQUIRE(std::abs(with - without) <= 1e-7);
+}
