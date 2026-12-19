@@ -637,3 +637,27 @@ TEST_CASE("string-option-case-insensitivity", "[highs_options]") {
   REQUIRE(highs.setOptionValue(kMipIpmSolverString, "ASM") ==
           HighsStatus::kError);
 }
+
+TEST_CASE("dual-short-row-penalty", "[highs_options]") {
+  Highs highs;
+  highs.setOptionValue("output_flag", false);
+  bool penalty = true;
+  REQUIRE(highs.getOptionValue("dual_simplex_short_row_penalty", penalty) ==
+          HighsStatus::kOk);
+  REQUIRE_FALSE(penalty);
+  REQUIRE(highs.readModel(std::string(HIGHS_DIR) +
+                          "/check/instances/adlittle.mps") == HighsStatus::kOk);
+  highs.setOptionValue("presolve", "off");
+  highs.setOptionValue("solver", "simplex");
+  REQUIRE(highs.run() == HighsStatus::kOk);
+  REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
+  const double objective = highs.getObjectiveValue();
+  const HighsInt iterations = highs.getInfo().simplex_iteration_count;
+  highs.clearSolver();
+  REQUIRE(highs.setOptionValue("dual_simplex_short_row_penalty", true) ==
+          HighsStatus::kOk);
+  REQUIRE(highs.run() == HighsStatus::kOk);
+  REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
+  REQUIRE(highs.getObjectiveValue() == Approx(objective));
+  REQUIRE(highs.getInfo().simplex_iteration_count != iterations);
+}

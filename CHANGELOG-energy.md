@@ -13,6 +13,16 @@ request that made the change.
 
 Based on upstream `master` at `68b9b1726` (HiGHS 1.16.0).
 
+### Experimental
+
+- The advanced option `dual_simplex_short_row_penalty` (default `false`)
+  divides the leaving merit of basic slacks on rows with at most three
+  coefficients by 16 in the serial dual simplex. Equilibration scaling makes
+  such rows (unit commitment start-up and minimum up/down rows) attractive
+  leaving candidates, which leads to dense bases on flow-based LPs. On three
+  six-week flow-based LPs, together with the terminal pivot filter, it cut the
+  solve time to 31–40 % of master. This can change the simplex path.
+
 ### Added
 
 - Unit commitment chain rounding heuristic (source K), run after randomized

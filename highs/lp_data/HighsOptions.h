@@ -480,6 +480,7 @@ struct HighsOptionsStruct {
   double start_crossover_tolerance;
   bool less_infeasible_DSE_check;
   bool less_infeasible_DSE_choose_row;
+  bool dual_simplex_short_row_penalty;
   bool use_original_HFactor_logic;
   //  bool allow_pdlp_cleanup;
   bool run_centring;
@@ -661,6 +662,7 @@ struct HighsOptionsStruct {
         start_crossover_tolerance(0.0),
         less_infeasible_DSE_check(false),
         less_infeasible_DSE_choose_row(false),
+        dual_simplex_short_row_penalty(false),
         use_original_HFactor_logic(false),
         //        allow_pdlp_cleanup(false),
         run_centring(false),
@@ -1779,6 +1781,13 @@ class HighsOptions : public HighsOptionsStruct {
         new OptionRecordBool("less_infeasible_DSE_choose_row",
                              "Use LiDSE if LP has right properties", advanced,
                              &less_infeasible_DSE_choose_row, true);
+    records.push_back(record_bool);
+
+    record_bool = new OptionRecordBool(
+        "dual_simplex_short_row_penalty",
+        "Experimental: divide the dual simplex leaving merit of basic slacks "
+        "on rows with at most three coefficients by 16",
+        advanced, &dual_simplex_short_row_penalty, false);
     records.push_back(record_bool);
 
     record_bool =
