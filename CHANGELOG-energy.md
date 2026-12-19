@@ -34,6 +34,7 @@ Based on upstream `master` at `ae2dc9ee9` (HiGHS 1.16.0 and later).
   commitment LP the upstream change leaves 647 more rows after presolve. The
   simplex then takes 1,632 s instead of 1,370 s; with the option on, presolve
   and the iteration path are as before.
+  ([#12](https://github.com/jhmenke/HiGHS-energy/pull/12))
 
 - Unit commitment chain rounding heuristic (source K), run after randomized
   rounding on the first optimal root LP. Integer columns are cut into chains (in
