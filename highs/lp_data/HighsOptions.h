@@ -466,6 +466,7 @@ struct HighsOptionsStruct {
   HighsInt restart_presolve_reduction_limit;
   HighsInt presolve_substitution_maxfillin;
   double presolve_slack_singleton_max_cost;
+  bool presolve_round_near_fixed_columns;
   HighsInt presolve_chain_elimination_max_len;
   HighsInt presolve_rule_off;
   HighsInt presolve_rule_test;
@@ -652,6 +653,7 @@ struct HighsOptionsStruct {
         restart_presolve_reduction_limit(0),
         presolve_substitution_maxfillin(0),
         presolve_slack_singleton_max_cost(0.0),
+        presolve_round_near_fixed_columns(false),
         presolve_chain_elimination_max_len(0),
         presolve_rule_off(0),
         presolve_rule_test(0),
@@ -1785,6 +1787,14 @@ class HighsOptions : public HighsOptionsStruct {
         "per unit of row activity is at most this (0: zero cost only)",
         advanced, &presolve_slack_singleton_max_cost, 0.0, 0.0, kHighsInf);
     records.push_back(record_double);
+
+    record_bool = new OptionRecordBool(
+        "presolve_round_near_fixed_columns",
+        "Presolve fixes columns whose bounds are apart by less than the primal "
+        "feasibility tolerance, as HiGHS did before 1.16.1. Can declare a "
+        "feasible MIP infeasible when many such columns meet in a row",
+        advanced, &presolve_round_near_fixed_columns, false);
+    records.push_back(record_bool);
 
     record_int = new OptionRecordInt(
         "presolve_chain_elimination_max_len",
