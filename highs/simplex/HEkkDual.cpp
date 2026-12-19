@@ -1226,7 +1226,7 @@ void HEkkDual::iterate() {
 
   // updateFtranDSE performs the DSE FTRAN on pi_p
   if (edge_weight_mode == EdgeWeightMode::kSteepestEdge)
-    updateFtranDSE(&row_ep);
+    updateFtranDSE(&row_ep, &col_aq);
   analysis->simplexTimerStop(IterateFtranClock);
 
   // updateVerify() Checks row-wise pivot against column-wise pivot for
@@ -2010,7 +2010,7 @@ void HEkkDual::updateFtranBFRT() {
       local_col_BFRT_density, ekk_instance_.info_.col_BFRT_density);
 }
 
-void HEkkDual::updateFtranDSE(HVector* DSE_Vector) {
+void HEkkDual::updateFtranDSE(HVector* DSE_Vector, const HVector* column) {
   // Compute the vector required to update DSE weights - being FTRAN
   // applied to row_ep (FTRAN-DSE)
   //
@@ -2038,10 +2038,11 @@ void HEkkDual::updateFtranDSE(HVector* DSE_Vector) {
   // Apply R{-1}
   simplex_nla->unapplyBasisMatrixRowScale(*DSE_Vector);
 
-  // Perform FTRAN DSE
-  simplex_nla->ftranInScaledSpace(*DSE_Vector,
-                                  ekk_instance_.info_.row_DSE_density,
-                                  analysis->pointer_serial_factor_clocks);
+  // The weight update reads only entries where col_aq is nonzero.
+  // UPDATE still uses the packed BTRAN result, independent of this solve.
+  simplex_nla->ftranInScaledSpace(
+      *DSE_Vector, ekk_instance_.info_.row_DSE_density,
+      analysis->pointer_serial_factor_clocks, column);
   if (analysis->analyse_simplex_summary_data)
     analysis->operationRecordAfter(kSimplexNlaFtranDse, *DSE_Vector);
   analysis->simplexTimerStop(FtranDseClock);
