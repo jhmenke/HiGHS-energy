@@ -24,6 +24,60 @@
 [windows_build_svg]: https://github.com/ERGO-Code/HiGHS/actions/workflows/build-windows.yml/badge.svg
 [windows_build_link]: https://github.com/ERGO-Code/HiGHS/actions/workflows/build-windows.yml
 
+## HiGHS-energy
+
+This fork of HiGHS is tuned for large unit commitment models of power
+systems: hundreds of thousands of binaries, millions of rows, fixed time
+budgets. It follows upstream `master` and adds simplex, presolve and MIP
+heuristic changes for these models; [`CHANGELOG-energy.md`](CHANGELOG-energy.md)
+lists them. The rest of this README is upstream's.
+
+### Up to 36 % faster on week-long and longer LPs
+
+LP relaxations of unit commitment models of seven European market areas
+(hourly 2019, 253 thermal blocks with ramps and revisions, storages, district
+heating, reserves), solved with the `highs` command line on one thread:
+
+| Window | Rows / columns | HiGHS 1.16.1 | HiGHS-energy | Change |
+| --- | --- | ---: | ---: | ---: |
+| Four weeks in January | 2.0 M / 929 k | 1,781 s | **1,140 s** | **−36 %** |
+| Week in January | 499 k / 232 k | 131.8 s | **84.8 s** | **−36 %** |
+| Week in July | 495 k / 232 k | 137.8 s | **96.0 s** | **−30 %** |
+| Four days, two two-day windows | 71–142 k / 33–66 k | 1.8–14.5 s | 1.8–14.5 s | −12 to +7 % |
+
+Medians of three seeds for the large windows, one seed for the short ones.
+All nine HiGHS-energy runs of the large windows are faster than every
+HiGHS 1.16.1 run. Both reach the same optimum
+in about the same number of iterations (±3 %), so the gain is the time per
+iteration. With HiGHS defaults instead of the options below, HiGHS-energy
+is 38 %, 32 % and 21 % faster on the three large windows.
+
+On the MIPs of the four days, the two two-day windows and the two weeks (600 s limit, gap
+0.01 %, three seeds) both versions end with the same gaps and times within
+the spread between seeds.
+
+<details>
+<summary>Setup</summary>
+
+- Both built from source with `cmake -DCMAKE_BUILD_TYPE=Release
+  -DBUILD_SHARED_LIBS=OFF`: HiGHS `v1.16.1` and HiGHS-energy `master` (on
+  upstream `v1.16.1`).
+- AMD Ryzen 5 8600G, Linux. `threads = 1`, `solve_relaxation = true`, five
+  runs at a time, each pinned to its own physical core.
+- HiGHS-energy with the presolve options the sperber unit commitment
+  model sets: `presolve_rule_off = 4096`,
+  `presolve_slack_singleton_max_cost = 1`,
+  `presolve_round_near_fixed_columns = true` (MIPs also
+  `presolve_chain_elimination_max_len = 8`). HiGHS 1.16.1 with its defaults;
+  turning its aggregator off as well (`presolve_rule_off = 4096`) made it
+  4 % slower over the LP set.
+- Models: the `europe_2019` scenario of sperber, windows of 24, 48, 168 and
+  672 hours, with storage levels at both ends from a coarser
+  pre-optimization. Tight formulation, no storage direction binaries.
+
+</details>
+
+- [HiGHS-energy](#highs-energy)
 - [About HiGHS](#about-highs)
 - [Documentation](#documentation)
 - [Installation](#installation)
