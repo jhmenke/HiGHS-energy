@@ -22,8 +22,9 @@ PresolveProbingScope::~PresolveProbingScope() {
 
 SingletonRowResult computeSingletonRowBounds(
     double val, double rowLower, double rowUpper, double colLower,
-    double colUpper, double primalFeastol, bool isIntegral, double& lb,
-    double& ub, bool& lowerTightened, bool& upperTightened) {
+    double colUpper, double primalFeastol, double nearFixedMaxAbsColVal,
+    bool isIntegral, double& lb, double& ub, bool& lowerTightened,
+    bool& upperTightened) {
   if (val > 0) {
     if (colUpper * val <= rowUpper + primalFeastol &&
         colLower * val >= rowLower - primalFeastol)
@@ -88,7 +89,13 @@ SingletonRowResult computeSingletonRowBounds(
     // Bounds that are apart stay apart: a column snapped to one bound
     // moves its other rows, and such moves add up
     //
-    if (ub < lb) {
+    // HiGHS-energy: presolve_round_near_fixed_columns passes the largest
+    // absolute value of the column (non-negative) to keep that rounding;
+    // a negative value keeps bounds that are apart
+    if (ub < lb ||
+        (nearFixedMaxAbsColVal >= 0 && ub > lb &&
+         (ub - lb) * std::max(std::abs(val), nearFixedMaxAbsColVal) <=
+             primalFeastol)) {
       if (lowerTightened && upperTightened) {
         ub = 0.5 * (ub + lb);
         lb = ub;

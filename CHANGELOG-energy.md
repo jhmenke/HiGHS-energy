@@ -26,6 +26,16 @@ Based on upstream `master` at `ae2dc9ee9` (HiGHS 1.16.0 and later).
 
 ### Added
 
+- Advanced option `presolve_round_near_fixed_columns` (default `false`). When
+  on, presolve fixes columns whose bounds are apart by less than the primal
+  feasibility tolerance, as HiGHS did up to 1.16.0. Upstream stopped this
+  (ERGO-Code/HiGHS#3768) because the small moves of many such columns can add
+  up in a row and make a feasible MIP infeasible. On a hardened 168-hour unit
+  commitment LP the upstream change leaves 647 more rows after presolve. The
+  simplex then takes 1,632 s instead of 1,370 s; with the option on, presolve
+  and the iteration path are as before.
+  ([#12](https://github.com/jhmenke/HiGHS-energy/pull/12))
+
 - Unit commitment chain rounding heuristic (source K), run after randomized
   rounding on the first optimal root LP. Integer columns are cut into chains (in
   unit commitment models, one unit's commitment over time) and each chain is

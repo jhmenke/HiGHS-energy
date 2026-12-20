@@ -51,7 +51,15 @@ HPresolveInitialSweep::Result HPresolveInitialSweep::checkColBounds(
   //
   // Requiring the bound difference to be non-positive cannot be
   // incorrect. It just fixes fewer variables
-  if (boundDiff <= 0) {
+  //
+  // HiGHS-energy: presolve_round_near_fixed_columns keeps that rounding
+  const bool fix =
+      boundDiff <= 0 ||
+      (options_.presolve_round_near_fixed_columns &&
+       boundDiff <= primal_feastol_ &&
+       (boundDiff <= options_.small_matrix_value ||
+        getMaxAbsColVal(col) * boundDiff <= primal_feastol_));
+  if (fix) {
     // check for unboundedness
     if (std::abs(lp_.col_lower_[col]) == kHighsInf)
       return Result::kDualInfeasible;
@@ -141,6 +149,7 @@ HPresolveInitialSweep::Result HPresolveInitialSweep::singletonRow(
   SingletonRowResult sr = computeSingletonRowBounds(
       val, lp_.row_lower_[row], lp_.row_upper_[row], lp_.col_lower_[col],
       lp_.col_upper_[col], primal_feastol_,
+      options_.presolve_round_near_fixed_columns ? getMaxAbsColVal(col) : -1.0,
       lp_.integrality_[col] != HighsVarType::kContinuous, lb, ub,
       lowerTightened, upperTightened);
   if (sr == SingletonRowResult::kRedundant) {
