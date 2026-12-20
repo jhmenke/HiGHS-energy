@@ -1628,7 +1628,16 @@ HPresolve::Result HPresolve::checkColBounds(HighsInt col, bool* isFixed) {
   //
   // Requiring the bound difference to be non-positive cannot be
   // incorrect. It just fixes fewer variables
-  if (boundDiff <= 0) {
+  //
+  // HiGHS-energy: presolve_round_near_fixed_columns keeps that rounding,
+  // which on unit commitment models leaves fewer rows and faster LPs
+  const bool fix =
+      boundDiff <= 0 ||
+      (options->presolve_round_near_fixed_columns &&
+       boundDiff <= primal_feastol &&
+       (boundDiff <= options->small_matrix_value ||
+        getMaxAbsColVal(col) * boundDiff <= primal_feastol));
+  if (fix) {
     // check for primal infeasibility
     if (boundDiff < -primal_feastol) return Result::kPrimalInfeasible;
     // check for unboundedness
@@ -2470,6 +2479,7 @@ HPresolve::Result HPresolve::singletonRow(HighsPostsolveStack& postsolve_stack,
   SingletonRowResult sr = computeSingletonRowBounds(
       val, model->row_lower_[row], model->row_upper_[row],
       model->col_lower_[col], model->col_upper_[col], primal_feastol,
+      options->presolve_round_near_fixed_columns ? getMaxAbsColVal(col) : -1.0,
       model->integrality_[col] != HighsVarType::kContinuous, lb, ub,
       lowerTightened, upperTightened);
   if (sr == SingletonRowResult::kRedundant) {
