@@ -382,6 +382,9 @@ TEST_CASE("3015", "[highs_test_semi_variables]") {
   // Disable Fourier-Motzkin presolve so that the semi-variable
   // infeasibility is still triggered with default mip_feasibility_tolerance
   highs.setOptionValue("presolve_rule_off", 1 << kPresolveRuleFourierMotzkin);
+  // HiGHS-energy: the unit commitment chain rounding heuristic finds an
+  // incumbent without the semi-variable infeasibility this test needs
+  highs.setOptionValue("mip_heuristic_run_uc_rounding", false);
   highs.readModel(filename);
   HighsStatus status = highs.run();
   REQUIRE(status == HighsStatus::kError);

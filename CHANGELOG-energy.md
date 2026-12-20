@@ -93,6 +93,11 @@ Based on upstream `master` at `ae2dc9ee9` (HiGHS 1.16.0 and later).
 
 ### Fixed
 
+- Unit test `3015` in `check/TestSemiVariables.cpp` turns the chain rounding
+  heuristic off. With it on, the fork finds an incumbent without the
+  semi-variable infeasibility the test checks for, and the test failed.
+  ([#16](https://github.com/jhmenke/HiGHS-energy/pull/16))
+
 - The LP solver of the MIP now uses the user's `presolve_rule_off` and
   `presolve_substitution_maxfillin`. Before this, the LP presolve of the first
   root LP ignored them, so switching off a rule (such as the aggregator, bit 12)
