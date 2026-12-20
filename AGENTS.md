@@ -36,7 +36,7 @@ least one unit commitment model: solution, bound, gap and time, before and after
 ## Continuous integration
 
 `.github/workflows/energy.yml` is the only workflow: a Linux Release build with
-all unit tests, a Linux Debug build and a Windows Release build, each with
-`ctest`. Upstream's other workflows were removed. When merging upstream `master`,
+all unit tests, a Linux Debug build, and Windows and macOS Release builds,
+each with `ctest`. The README's one status badge shows this workflow. Upstream's other workflows were removed. When merging upstream `master`,
 keep them deleted: resolve their modify/delete conflicts with `git rm`, and
 delete any workflow upstream adds.
