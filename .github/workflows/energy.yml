@@ -2,8 +2,8 @@ name: energy
 
 # The fork's only workflow. Upstream's workflows test interfaces, packages
 # and platforms HiGHS-energy does not ship; upstream syncs keep them deleted.
-# The fork is used through the C++ library on Linux (sperber, Julia) and
-# Windows (sperber's production build), built with CMake.
+# The fork is used through the C++ library, built with CMake, on Linux,
+# Windows and macOS.
 
 on:
   push:
@@ -47,3 +47,14 @@ jobs:
         run: cmake --build build --parallel --config Release
       - name: Test
         run: ctest --test-dir build -C Release --parallel --timeout 600 --output-on-failure
+
+  macos-release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --parallel --timeout 600 --output-on-failure
