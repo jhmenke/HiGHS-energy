@@ -69,6 +69,10 @@ Based on upstream `master` at `68b9b1726` (HiGHS 1.16.0).
 
 ### Changed
 
+- `README.md` opens with a HiGHS-energy section: what the fork is for and an
+  LP benchmark against HiGHS 1.16.1 on European unit commitment windows.
+  ([#13](https://github.com/jhmenke/HiGHS-energy/pull/13))
+
 - Skip unused terminal U pivots when computing serial dual steepest-edge
   weights on models with many long columns. Gathering the requested
   terminal values by row can change floating-point summation order.
