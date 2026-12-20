@@ -11,6 +11,13 @@ Follow `CONTRIBUTING.md` and the existing code style (`.clang-format`).
   through a pull request that is squash-merged, so each fork change is one commit.
 - Name branches `feat/<name>` for new behaviour, `fix/<name>` for bug fixes and
   `docs/<name>` for documentation-only changes. Base them on the current `master`.
+- Upstream syncs are the exception: merge upstream `master` (or a release tag)
+  into a branch with a merge commit, and merge that pull request with **Create a
+  merge commit**, never squash. Upstream's commits must stay ancestors of
+  `master`; a squashed sync hides them, so the next sync re-merges everything
+  since the fork point and GitHub reports the fork hundreds of commits behind.
+  After a sync, `git merge-base --is-ancestor <upstream commit> master` must
+  succeed.
 - Keep one change per branch, so that it can later be offered upstream as an
   issue or pull request on its own.
 
