@@ -103,8 +103,13 @@ set(rcm_headers
   rcm/rcm.h
 )
 
+set(qdldl_sources
+  qdldl/qdldl.cpp)
+
+set(qdldl_headers
+  qdldl/qdldl.h)
+
 set(cupdlp_sources
-  pdlp/cupdlp/cupdlp_cs.c
   pdlp/cupdlp/cupdlp_linalg.c
   pdlp/cupdlp/cupdlp_proj.c
   pdlp/cupdlp/cupdlp_restart.c
@@ -114,7 +119,6 @@ set(cupdlp_sources
   pdlp/cupdlp/cupdlp_utils.c)
 
 set(cupdlp_headers
-  pdlp/cupdlp/cupdlp_cs.h
   pdlp/cupdlp/cupdlp_defs.h
   pdlp/cupdlp/cupdlp_linalg.h
   pdlp/cupdlp/cupdlp_proj.h
@@ -466,11 +470,13 @@ set(highs_sources
     util/HFactorExtend.cpp
     util/HFactorRefactor.cpp
     util/HFactorUtils.cpp
+    util/HighsAvailableMemory.cpp
     util/HighsDynamicLibrary.cpp
     util/HighsHash.cpp
     util/HighsLinearSumBounds.cpp
     util/HighsMatrixPic.cpp
     util/HighsMatrixUtils.cpp
+    util/HighsSolverSelect.cpp
     util/HighsSort.cpp
     util/HighsSparseMatrix.cpp
     util/HighsUtils.cpp
@@ -626,6 +632,7 @@ set(highs_headers
     util/HFactor.h
     util/HFactorConst.h
     util/HFactorDebug.h
+    util/HighsAvailableMemory.h
     util/HighsCDouble.h
     util/HighsComponent.h
     util/HighsDataStack.h
@@ -643,11 +650,13 @@ set(highs_headers
     util/HighsMemoryAllocation.h
     util/HighsRandom.h
     util/HighsRbTree.h
+    util/HighsSolverSelect.h
     util/HighsSort.h
     util/HighsSparseMatrix.h
     util/HighsSparseVectorSum.h
     util/HighsSplay.h
     util/HighsTimer.h
+    util/HighsUndoStack.h
     util/HighsUtils.h
     util/HSet.h
     util/HVector.h
