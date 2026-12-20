@@ -1,0 +1,49 @@
+name: energy
+
+# The fork's only workflow. Upstream's workflows test interfaces, packages
+# and platforms HiGHS-energy does not ship; upstream syncs keep them deleted.
+# The fork is used through the C++ library on Linux (sperber, Julia) and
+# Windows (sperber's production build), built with CMake.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DALL_TESTS=ON
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --parallel --timeout 600 --output-on-failure
+
+  linux-debug:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --parallel --timeout 600 --output-on-failure
+
+  windows-release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Configure
+        run: cmake -S . -B build
+      - name: Build
+        run: cmake --build build --parallel --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --parallel --timeout 600 --output-on-failure

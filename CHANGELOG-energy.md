@@ -67,6 +67,12 @@ Based on upstream `master` at `ae2dc9ee9` (HiGHS 1.16.0 and later).
 
 ### Changed
 
+- Continuous integration runs only `.github/workflows/energy.yml`: Linux
+  Release with all unit tests, Linux Debug and Windows Release, each with
+  `ctest`. Upstream's 60 workflows for other interfaces, packages and
+  platforms are removed.
+  ([#15](https://github.com/jhmenke/HiGHS-energy/pull/15))
+
 - `README.md` opens with a HiGHS-energy section: what the fork is for and an
   LP benchmark against HiGHS 1.16.1 on European unit commitment windows.
   ([#13](https://github.com/jhmenke/HiGHS-energy/pull/13))
