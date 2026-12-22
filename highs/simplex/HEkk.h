@@ -55,6 +55,7 @@ class HEkk {
         debug_solve_report_(false),
         debug_iteration_report_(false),
         debug_basis_report_(false),
+        after_postsolve_(false),
         debug_dual_feasible(false),
         debug_max_relative_dual_steepest_edge_weight_error(0) {}
   /**
@@ -254,6 +255,8 @@ class HEkk {
   bool debug_solve_report_;
   bool debug_iteration_report_;
   bool debug_basis_report_;
+  // Set while solving the original LP from the basis given by postsolve
+  bool after_postsolve_;
   bool debug_dual_feasible;
   double debug_max_relative_dual_steepest_edge_weight_error;
 

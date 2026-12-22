@@ -103,6 +103,15 @@ HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
   // Consider there to be no dual infeasibilities if there are none,
   // or if phase 2 is forced, in which case any dual infeasibilities
   // will be shifted
+  //
+  // Postsolve can leave a few dual infeasibilities of any size in an
+  // otherwise optimal basis. Perturbing all the costs would then
+  // discard this basis, so force phase 2, where they are removed by
+  // flips and shifts
+  if (ekk_instance_.after_postsolve_ && info.num_dual_infeasibilities < 1000 &&
+      info.num_primal_infeasibilities < 1000 &&
+      info.max_primal_infeasibility < 1e-3)
+    force_phase2 = true;
   const bool no_simplex_dual_infeasibilities =
       dual_feasible_with_unperturbed_costs || force_phase2;
   const bool near_optimal = no_simplex_dual_infeasibilities &&

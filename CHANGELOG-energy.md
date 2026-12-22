@@ -111,6 +111,14 @@ Based on upstream `master` at `ae2dc9ee9` (HiGHS 1.16.0 and later).
 
 ### Fixed
 
+- The simplex clean-up after postsolve no longer discards an almost optimal
+  basis because of a few dual infeasibilities. With fewer than 1,000 primal and
+  dual infeasibilities, and primal ones below 1e-3, it now keeps the costs
+  unperturbed and removes the dual infeasibilities by flips and shifts. On a
+  flow-based LP with 3.6 million rows, 4 dual infeasibilities had led to more
+  than 248,000 clean-up iterations; it now takes 17 iterations and 7 s from the
+  same basis. MIP node LPs are not affected.
+
 - Unit test `3015` in `check/TestSemiVariables.cpp` turns the chain rounding
   heuristic off. With it on, the fork finds an incumbent without the
   semi-variable infeasibility the test checks for, and the test failed.
