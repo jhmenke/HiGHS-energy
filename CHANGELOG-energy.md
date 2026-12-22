@@ -118,6 +118,7 @@ Based on upstream `master` at `ae2dc9ee9` (HiGHS 1.16.0 and later).
   flow-based LP with 3.6 million rows, 4 dual infeasibilities had led to more
   than 248,000 clean-up iterations; it now takes 17 iterations and 7 s from the
   same basis. MIP node LPs are not affected.
+  ([#20](https://github.com/jhmenke/HiGHS-energy/pull/20))
 
 - Unit test `3015` in `check/TestSemiVariables.cpp` turns the chain rounding
   heuristic off. With it on, the fork finds an incumbent without the
