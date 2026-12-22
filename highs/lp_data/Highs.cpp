@@ -2339,6 +2339,7 @@ bool Highs::lpCleanupOriginal(OptimizeModelContext& context,
     // Scrap the EKK data from solving the presolved LP
     ekk_instance_.invalidate();
     ekk_instance_.lp_name_ = "Postsolve LP";
+    ekk_instance_.after_postsolve_ = true;
     // Set up the iteration count and timing records so that
     // adding the corresponding values after callSolveLp gives
     // difference
@@ -2347,6 +2348,7 @@ bool Highs::lpCleanupOriginal(OptimizeModelContext& context,
         context, incumbent_lp,
         "Solving the original LP from the solution after postsolve",
         lp_state.solve_original_lp_time);
+    ekk_instance_.after_postsolve_ = false;
     this->run_data_.postsolve_time += lp_state.solve_original_lp_time;
     // Determine the iteration count
     lp_state.postsolve_iteration_count += info_.simplex_iteration_count;
