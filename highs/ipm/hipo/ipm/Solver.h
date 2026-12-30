@@ -282,6 +282,9 @@ class Solver {
   shouldTerminate checkStagnation();
   shouldTerminate checkBadIter();
 
+  // Let IPX start crossover from a stagnated point without iterating first
+  void crossoverFromStagnation();
+
   // ===================================================================================
   // Check the termination criterion:
   //  - primal infeasibility < tolerance
