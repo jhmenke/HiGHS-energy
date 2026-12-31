@@ -594,9 +594,10 @@ void Iterate::assertConsistency(Int n, Int m) const {
 }
 
 void Iterate::makeStep(double alpha_primal, double alpha_dual) {
-  if (std::min(alpha_primal, alpha_dual) < 0.05)
+  if (std::min(alpha_primal, alpha_dual) < 0.05) {
+    if (bad_iter_ == 0) bad_iter_mu_ = mu;
     ++bad_iter_;
-  else
+  } else
     bad_iter_ = 0;
 
   vectorAdd(x, 1.0, delta.x, alpha_primal);
@@ -649,6 +650,13 @@ bool Iterate::resetBest(Int iter) {
 bool Iterate::stagnation(std::stringstream& log_stream) {
   // too many iterations in a row with small stepsize
   bool stagnation = (bad_iter_ >= kMaxBadIter);
+
+  // unless they still reduce mu: then progress is slow, but the IPM is likely
+  // to converge
+  if (stagnation && mu <= kSlowProgressMuRatio * bad_iter_mu_) {
+    stagnation = false;
+    bad_iter_ = 0;
+  }
 
   // the next tests are aimed at problems where things are going
   // catastrophically bad, which may continue iterating forever otherwise.

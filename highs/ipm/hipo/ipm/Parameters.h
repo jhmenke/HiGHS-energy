@@ -9,6 +9,9 @@ namespace hipo {
 const Int kMaxIterDefault = 200;
 const double kIpmTolDefault = 1e-8;
 const Int kMaxBadIter = 5;
+// Largest ratio of mu after and before kMaxBadIter short steps that still
+// counts as progress
+const double kSlowProgressMuRatio = 0.95;
 const double kDivergeTol = 1e3;
 // Residuals IPX accepts when crossover starts from a stagnated point, as a
 // multiple of the feasibility tolerance

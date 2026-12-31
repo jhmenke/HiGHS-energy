@@ -48,6 +48,7 @@ struct Iterate {
 
   // statistics for stagnation
   Int bad_iter_{};
+  double bad_iter_mu_{};  // mu before the current sequence of short steps
   double largest_dx_x_{}, largest_dy_y_{};
   double best_pinf_ = kHighsInf, best_dinf_ = kHighsInf;
 
