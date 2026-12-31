@@ -3012,3 +3012,93 @@ TEST_CASE("issue-3768", "[highs_test_mip_solver]") {
   REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
   h.resetThreadScheduler(true);
 }
+
+TEST_CASE("mip-uc-rounding-ipm", "[highs_test_mip_solver]") {
+  // Small unit commitment MIP with few integer columns, so that the LP after
+  // chain rounding starts from the root basis with simplex, but from scratch
+  // with IPM. Both must give the same optimal objective.
+  const HighsInt num_unit = 4;
+  const HighsInt num_step = 24;
+  const HighsInt num_segment = 4;
+  const double pmin[num_unit] = {40, 30, 20, 10};
+  const double segment[num_unit] = {25, 20, 15, 10};
+  const double cost[num_unit] = {20, 28, 37, 55};
+  const double start_cost[num_unit] = {4000, 2500, 1200, 300};
+  Highs h;
+  h.setOptionValue("output_flag", dev_run);
+  // Columns: commitment, start, and output above minimum in segments for each
+  // unit and step, then shortage for each step
+  auto online = [&](HighsInt i, HighsInt t) { return t * num_unit + i; };
+  auto start = [&](HighsInt i, HighsInt t) {
+    return num_step * num_unit + online(i, t);
+  };
+  auto output = [&](HighsInt i, HighsInt t, HighsInt s) {
+    return (2 + s) * num_step * num_unit + online(i, t);
+  };
+  for (HighsInt t = 0; t < num_step; t++)
+    for (HighsInt i = 0; i < num_unit; i++)
+      h.addCol(cost[i] * pmin[i], 0, 1, 0, nullptr, nullptr);
+  for (HighsInt t = 0; t < num_step; t++)
+    for (HighsInt i = 0; i < num_unit; i++)
+      h.addCol(start_cost[i], 0, 1, 0, nullptr, nullptr);
+  for (HighsInt s = 0; s < num_segment; s++)
+    for (HighsInt t = 0; t < num_step; t++)
+      for (HighsInt i = 0; i < num_unit; i++)
+        h.addCol(cost[i] + s, 0, segment[i], 0, nullptr, nullptr);
+  const HighsInt shortage = h.getNumCol();
+  for (HighsInt t = 0; t < num_step; t++)
+    h.addCol(3000, 0, kHighsInf, 0, nullptr, nullptr);
+  for (HighsInt iCol = 0; iCol < num_step * num_unit; iCol++)
+    h.changeColIntegrality(iCol, HighsVarType::kInteger);
+  for (HighsInt t = 0; t < num_step; t++) {
+    const double demand = 170 + 110 * std::sin(0.55 * t) + 13 * (t % 5);
+    std::vector<HighsInt> index = {shortage + t};
+    std::vector<double> value = {1};
+    for (HighsInt i = 0; i < num_unit; i++) {
+      index.push_back(online(i, t));
+      value.push_back(pmin[i]);
+      for (HighsInt s = 0; s < num_segment; s++) {
+        index.push_back(output(i, t, s));
+        value.push_back(1);
+        // Output needs an online unit
+        h.addRow(-kHighsInf, 0, 2,
+                 std::vector<HighsInt>{output(i, t, s), online(i, t)}.data(),
+                 std::vector<double>{1, -segment[i]}.data());
+      }
+    }
+    h.addRow(demand, demand, index.size(), index.data(), value.data());
+    if (t == 0) continue;
+    for (HighsInt i = 0; i < num_unit; i++) {
+      h.addRow(
+          -kHighsInf, 0, 3,
+          std::vector<HighsInt>{online(i, t), online(i, t - 1), start(i, t)}
+              .data(),
+          std::vector<double>{1, -1, -1}.data());
+      // Minimum uptime of four steps
+      for (HighsInt k = t + 1; k < std::min(t + 4, num_step); k++)
+        h.addRow(
+            -kHighsInf, 0, 3,
+            std::vector<HighsInt>{online(i, t), online(i, t - 1), online(i, k)}
+                .data(),
+            std::vector<double>{1, -1, -1}.data());
+    }
+  }
+  REQUIRE(5 * num_step * num_unit < h.getNumCol());
+  h.setOptionValue(kPresolveString, kHighsOffString);
+  h.setOptionValue("mip_rel_gap", 0);
+
+  REQUIRE(h.run() == HighsStatus::kOk);
+  REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+  const double objective = h.getInfo().objective_function_value;
+
+  h.clearSolver();
+  h.setOptionValue(kMipLpSolverString, kIpxString);
+  h.setOptionValue("ipm_optimality_tolerance", 1e-7);
+  h.setOptionValue("start_crossover_tolerance", 1e-7);
+  REQUIRE(h.run() == HighsStatus::kOk);
+  REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+  REQUIRE(std::fabs(h.getInfo().objective_function_value - objective) <
+          1e-6 * std::fabs(objective));
+
+  h.resetThreadScheduler(true);
+}

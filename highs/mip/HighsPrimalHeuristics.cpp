@@ -1943,10 +1943,16 @@ bool HighsPrimalHeuristics::solveWithIntegersFixed(
   }();
   if (mipsolver.options_mip_->mip_root_presolve_only)
     lprelax.getLpSolver().setOptionValue("presolve", kHighsOffString);
+  // A user who chooses IPM for the MIP's LPs has LPs that take simplex long,
+  // also from the root basis: rounding moves too many columns. IPM needs no
+  // basis, and only runs without one
+  const bool use_ipm = useIpm(mipsolver.options_mip_->mip_lp_solver);
   if (uc_lp_presolve == 1 ||
       (uc_lp_presolve == -1 &&
        !mipsolver.options_mip_->mip_root_presolve_only &&
-       (5 * mipsolver.mipdata_->integer_cols.size()) / mipsolver.numCol() >= 1))
+       (use_ipm ||
+        (5 * mipsolver.mipdata_->integer_cols.size()) / mipsolver.numCol() >=
+            1)))
     lprelax.getLpSolver().setOptionValue("presolve", kHighsOnString);
   else
     lprelax.getLpSolver().setBasis(mipsolver.mipdata_->firstrootbasis,

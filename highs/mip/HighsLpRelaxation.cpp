@@ -203,6 +203,11 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
   lpsolver.setOptionValue(
       "presolve_substitution_maxfillin",
       mipsolver.options_mip_->presolve_substitution_maxfillin);
+  // IPM for the root LP hands over to crossover at the user's tolerances
+  lpsolver.setOptionValue("ipm_optimality_tolerance",
+                          mipsolver.options_mip_->ipm_optimality_tolerance);
+  lpsolver.setOptionValue("start_crossover_tolerance",
+                          mipsolver.options_mip_->start_crossover_tolerance);
   status = Status::kNotSet;
   numlpiters = 0;
   avgSolveIters = 0;

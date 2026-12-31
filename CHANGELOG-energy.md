@@ -111,6 +111,19 @@ Based on upstream `master` at `ae2dc9ee9` (HiGHS 1.16.0 and later).
 
 ### Fixed
 
+- With an interior point solver as `mip_lp_solver`, two parts of the MIP solver
+  now use it as intended:
+  - The LP after unit commitment chain rounding (source K) is presolved and
+    solved from scratch by that solver. Before, simplex solved it from the root
+    basis, also after an interior point root LP, because interior point only
+    runs without a basis.
+  - The MIP's LPs use the user's `ipm_optimality_tolerance` and
+    `start_crossover_tolerance`. Before, they always used the defaults.
+
+  On a flow-based window MIP with 3.1 million rows and `mip_lp_solver = hipo`,
+  the solve time falls from 2,766 s to 1,092 s with the same solution and
+  bound. MIPs with the default `mip_lp_solver` are not affected.
+  ([#22](https://github.com/jhmenke/HiGHS-energy/pull/22))
 - Two steps after the interior point solver on large LPs are faster:
   - Simplex clean-up after an imprecise crossover (IPX or HiPO) now runs primal
     simplex without perturbation. The basis is close to optimal, and dual
