@@ -175,6 +175,11 @@ private:
     void RunInitialIPM(IPM& ipm);
     void BuildStartingBasis();
     void RunMainIPM(IPM& ipm);
+
+    // Returns to the user's starting point after the main IPM failed to improve
+    // it, rebuilds the starting basis there and sets status_ipm to imprecise, so
+    // that crossover runs from that point.
+    void RestoreStartingPoint();
     void BuildCrossoverStartingPoint();
     void RunCrossover();
     void PrintSummary();
