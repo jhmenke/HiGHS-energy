@@ -133,6 +133,13 @@ Based on upstream `master` at `ae2dc9ee9` (HiGHS 1.16.0 and later).
   than 248,000 clean-up iterations; it now takes 17 iterations and 7 s from the
   same basis. MIP node LPs are not affected.
   ([#20](https://github.com/jhmenke/HiGHS-energy/pull/20))
+- HiPO no longer stops with "no progress" while short steps still reduce the
+  complementarity gap. After five steps in a row below 5 %, it now stops only if
+  they reduced mu by less than 5 % in total. On the root LP of a flow-based
+  window MIP (847,000 rows after presolve), HiPO stopped after 48 iterations and
+  the solve reached its limit of 2,700 s in IPX. Now HiPO converges and the
+  whole solve takes 600 s.
+  ([#23](https://github.com/jhmenke/HiGHS-energy/pull/23))
 
 - Unit test `3015` in `check/TestSemiVariables.cpp` turns the chain rounding
   heuristic off. With it on, the fork finds an incumbent without the
