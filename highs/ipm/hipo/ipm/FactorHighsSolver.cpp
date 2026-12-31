@@ -47,10 +47,7 @@ void FactorHighsSolver::printAnalyseFailure(const char* message) const {
     logger_.printe("%s", message);
 }
 
-void FactorHighsSolver::clear() {
-  valid_ = false;
-  FH_.newIter();
-}
+void FactorHighsSolver::clear() { valid_ = false; }
 
 // =========================================================================
 // Analyse phase
@@ -108,7 +105,7 @@ Int FactorHighsSolver::factorAS(const std::vector<double>& scaling) {
   kkt_.buildASvalues(scaling);
 
   // set static regularisation, since it may have changed
-  FH_.setRegularisation(regul_.primal, regul_.dual);
+  FH_.setRegularisation(kPivotRegPrimalAS, kPivotRegDual);
 
   Clock clock;
   if (FH_.factorise(kkt_.S, kkt_.n(), kkt_.nz(), kkt_.rowsAS.data(),
@@ -128,7 +125,7 @@ Int FactorHighsSolver::factorNE(const std::vector<double>& scaling) {
   kkt_.buildNEvalues(scaling);
 
   // set static regularisation, since it may have changed
-  FH_.setRegularisation(regul_.primal, regul_.dual);
+  FH_.setRegularisation(regul_.primal, kPivotRegDual);
 
   Clock clock;
   if (FH_.factorise(kkt_.S, kkt_.n(), kkt_.nz(), kkt_.rowsNE.data(),
@@ -214,7 +211,8 @@ Int FactorHighsSolver::setup() {
 
     kkt_.S.print(logger_, logger_.debug(1));
 
-    if (kkt_.S.storage() > kParallelLargeStorageGB * 1024 * 1024 * 1024) {
+    if (kkt_.S.memoryEstimate() >
+        kParallelLargeStorageGB * 1024 * 1024 * 1024) {
       logger_.printw("Large amount of memory required\n");
     }
 
@@ -225,11 +223,12 @@ Int FactorHighsSolver::setup() {
 }
 
 void FactorHighsSolver::checkMemory() const {
-  // storage() is the serial factorisation only, so allow a margin over it
+  // memoryEstimate() is the serial factorisation only, so allow a margin over
+  // it
   const double margin = options_.getParallel(ParallelTechnique::kTree)
                             ? kMemoryMarginParallelTree
                             : kMemoryMarginSerial;
-  const double required = margin * kkt_.S.storage();
+  const double required = margin * kkt_.S.memoryEstimate();
   if (required < kMemoryCheckMinBytes && !availableMemoryBytesSetForTesting())
     return;
   const double available = availableMemoryBytes();
@@ -540,8 +539,8 @@ Int FactorHighsSolver::chooseOrdering(const std::vector<Int>& rows,
     double best_memory = kHighsInf;
     Int ind_best_memory = -1;
     for (Int i = 0; i < k; ++i) {
-      if (symbolics[i].storage() < best_memory) {
-        best_memory = symbolics[i].storage();
+      if (symbolics[i].memoryEstimate() < best_memory) {
+        best_memory = symbolics[i].memoryEstimate();
         ind_best_memory = i;
       }
     }
@@ -635,48 +634,19 @@ void FactorHighsSolver::setParallelBeforeSymbolic() {
 }
 
 void FactorHighsSolver::setParallelAfterSymbolic() {
-  bool parallel_tree = false;
-  bool parallel_node = false;
+  // Blas on Apple do not work well with parallel_node. Otherwise, it is
+  // active, because it is triggered only if the frontal matrix is large enough
+  // anyway.
+  const bool parallel_node =
+      !is_substring_case(HighsExtras::blas::getInfo()->provider, "apple");
 
-  if (is_substring_case(HighsExtras::blas::getInfo()->provider, "apple")) {
-    // Blas on Apple do not work well with parallel_node, but parallel_tree
-    // seems to always be beneficial.
-    parallel_node = false;
-    parallel_tree = true;
-  } else {
-    // Otherwise, parallel_node is active because it is triggered only if the
-    // frontal matrix is large enough anyway.
-    parallel_node = true;
-
-    // parallel_tree instead is chosen with a heuristic
-
-    double tree_speedup = kkt_.S.flops() / kkt_.S.critops();
-    double sn_size = (double)kkt_.S.size() / kkt_.S.sn();
-
-    bool enough_sn = kkt_.S.sn() > kParallelMinNumberSn;
-    bool enough_flops = kkt_.S.flops() > kParallelLargeFlopsThresh;
-    bool speedup_is_large = tree_speedup > kParallelLargeSpeedupThresh;
-    bool sn_are_large = sn_size > kParallelLargeSnThresh;
-    bool sn_are_not_small = sn_size > kParallelSmallSnThresh;
-
-    // parallel_tree is active if the supernodes are large, or if there is a
-    // large expected speedup and the supernodes are not too small, provided
-    // that the number of flops and supernodes is not too small.
-    if (enough_sn && enough_flops &&
-        (sn_are_large || (speedup_is_large && sn_are_not_small))) {
-      parallel_tree = true;
-    }
-  }
-
-  // If serial memory is too large, switch off tree parallelism to avoid
-  // running out of memory
-  double num_GB = kkt_.S.storage() / 1024 / 1024 / 1024;
-  if (num_GB > kParallelLargeStorageGB) {
-    parallel_tree = false;
-  }
-
-  // switch off tree parallelism if depth of recursion is too large
-  if (kkt_.S.depth() > kParallelMaxTreeDepth) parallel_tree = false;
+  // parallel_tree is active unless the factorisation is small, or its serial
+  // memory so large that a parallel tree could run out of memory
+  const bool enough_sn = kkt_.S.sn() > kParallelMinNumberSn;
+  const bool enough_flops = kkt_.S.flops() > kParallelLargeFlopsThresh;
+  const double num_GB = kkt_.S.memoryEstimate() / 1024 / 1024 / 1024;
+  const bool parallel_tree =
+      enough_sn && enough_flops && num_GB <= kParallelLargeStorageGB;
 
   options_.chooseParallel(ParallelTechnique::kTree, parallel_tree);
   options_.chooseParallel(ParallelTechnique::kNode, parallel_node);
