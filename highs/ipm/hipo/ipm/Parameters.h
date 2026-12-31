@@ -10,6 +10,9 @@ const Int kMaxIterDefault = 200;
 const double kIpmTolDefault = 1e-8;
 const Int kMaxBadIter = 5;
 const double kDivergeTol = 1e3;
+// Residuals IPX accepts when crossover starts from a stagnated point, as a
+// multiple of the feasibility tolerance
+const double kStagnationCrossoverFeasFactor = 100;
 
 // parameters for correctors
 const double kGammaCorrector = 0.1;

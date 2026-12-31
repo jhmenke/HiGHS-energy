@@ -111,6 +111,20 @@ Based on upstream `master` at `ae2dc9ee9` (HiGHS 1.16.0 and later).
 
 ### Fixed
 
+- Two steps after the interior point solver on large LPs are faster:
+  - Simplex clean-up after an imprecise crossover (IPX or HiPO) now runs primal
+    simplex without perturbation. The basis is close to optimal, and dual
+    simplex with perturbed costs moved it away. If primal simplex ends without
+    a conclusion, the clean-up continues with the user's options. On a
+    flow-based LP with 2.9 million rows, the clean-up takes 3,142 iterations
+    and 23 s instead of 126,526 iterations and 1,378 s from the same basis.
+  - If HiPO stagnates at a point that HiGHS accepts, crossover starts at once
+    (`run_crossover = on`). Before, IPX first iterated to the tighter IPM
+    tolerances. On another LP of that size this cut the solve from 1,547 s to
+    1,065 s.
+
+  ([#21](https://github.com/jhmenke/HiGHS-energy/pull/21))
+
 - The simplex clean-up after postsolve no longer discards an almost optimal
   basis because of a few dual infeasibilities. With fewer than 1,000 primal and
   dual infeasibilities, and primal ones below 1e-3, it now keeps the costs

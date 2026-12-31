@@ -205,6 +205,44 @@ HighsStatus solveLp(HighsLpSolverObject& solver_object,
     }
     return return_status;
   };
+  // lambda for cleaning up after IPM with simplex
+  auto simplexCleanup = [&]() -> HighsStatus {
+    // Without a basis from crossover, simplex starts from scratch
+    if (!solver_object.basis_.valid ||
+        options.simplex_strategy == kSimplexStrategyPrimal)
+      return simplexSolve();
+    // The basis from crossover is usually close to optimal: few basic
+    // variables violate their bounds, and by little. Primal simplex repairs
+    // these in few iterations if perturbation doesn't move it away. Dual
+    // simplex would first compute steepest edge weights for every row, and
+    // then perturb the costs
+    {
+      struct RestoreOptions {
+        HighsOptions& options;
+        const HighsInt simplex_strategy;
+        const double cost_perturbation;
+        const double bound_perturbation;
+        ~RestoreOptions() {
+          options.simplex_strategy = simplex_strategy;
+          options.dual_simplex_cost_perturbation_multiplier = cost_perturbation;
+          options.primal_simplex_bound_perturbation_multiplier =
+              bound_perturbation;
+        }
+      } restore{options, options.simplex_strategy,
+                options.dual_simplex_cost_perturbation_multiplier,
+                options.primal_simplex_bound_perturbation_multiplier};
+      options.simplex_strategy = kSimplexStrategyPrimal;
+      options.dual_simplex_cost_perturbation_multiplier = 0;
+      options.primal_simplex_bound_perturbation_multiplier = 0;
+      return_status = simplexSolve();
+    }
+    // Without a conclusion, continue with the user's options
+    if (return_status == HighsStatus::kError ||
+        solver_object.model_status_ == HighsModelStatus::kUnknown ||
+        solver_object.model_status_ == HighsModelStatus::kSolveError)
+      return_status = simplexSolve();
+    return return_status;
+  };
   if (!solver_object.lp_.num_row_ || solver_object.lp_.numNz() == 0) {
     // LP is unconstrained due to having no rows or a zero constraint
     // matrix, so solve directly
@@ -288,7 +326,7 @@ HighsStatus solveLp(HighsLpSolverObject& solver_object,
           // returned by HiPO/IPX
           highsLogUser(options.log_options, HighsLogType::kWarning,
                        "IPM solution is imprecise, so clean up with simplex\n");
-          return_status = simplexSolve();
+          return_status = simplexCleanup();
           if (return_status == HighsStatus::kError) return return_status;
         }  // options.run_crossover == kHighsOnString
            // clang-format off

@@ -1123,6 +1123,17 @@ shouldTerminate Solver::checkStagnation() {
   return stagnation;
 }
 
+void Solver::crossoverFromStagnation() {
+  // HiGHS accepts the point, but IPX would first iterate until it meets the
+  // IPM tolerances. HiPO stagnated short of these, so that takes IPX long.
+  // Simplex cleans up the small violations of the basis in far less time
+  if (!crossoverIsOn()) return;
+  logger_.print("=== Ready for crossover\n");
+  options_.feasibility_tol *= kStagnationCrossoverFeasFactor;
+  options_.optimality_tol = std::max(options_.optimality_tol, 2 * it_->pdgap);
+  options_.crossover_tol = 0.0;
+}
+
 shouldTerminate Solver::checkBadIter() {
   bool terminate = false;
   bool stagnation = iter_ > 0 ? checkStagnation() : false;
@@ -1171,6 +1182,7 @@ shouldTerminate Solver::checkBadIter() {
                 "acceptable\n");
             logger_.print("=== Primal-dual feasible point found\n");
             setStatus1(kStatusOptimal);
+            crossoverFromStagnation();
           } else {
             setStatus1(kStatusNoProgress);
             resetToBestIter(iter_);
