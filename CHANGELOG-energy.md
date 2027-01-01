@@ -111,6 +111,15 @@ Based on upstream `master` at `ae2dc9ee9` (HiGHS 1.16.0 and later).
 
 ### Fixed
 
+- If HiPO hands IPX a feasible point with a relative gap of at most 1e-3 and IPX
+  then breaks down while improving it, IPX returns to that point and runs
+  crossover from there. Before, it reported "no progress" without running
+  crossover, HiGHS dropped the point and simplex started from scratch. On a
+  flow-based LP with 5.3 million rows where this happens, 6 threads now reach the
+  optimum in 1,905 s, with 3,630 simplex iterations after crossover. Before,
+  simplex had done 419,000 iterations at the time limit of 2,400 s and was still
+  infeasible. Simplex still cleans up after crossover, so the solution is as
+  accurate as before.
 - With an interior point solver as `mip_lp_solver`, two parts of the MIP solver
   now use it as intended:
   - The LP after unit commitment chain rounding (source K) is presolved and

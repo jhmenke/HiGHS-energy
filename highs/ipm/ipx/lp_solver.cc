@@ -378,6 +378,10 @@ void LpSolver::InteriorPointSolve() {
       info_.status_ipm = info_.centring_success ? IPX_STATUS_optimal : IPX_STATUS_imprecise;
 }
 
+// Largest relative objective gap of a user's starting point from which crossover
+// still runs if the main IPM breaks down.
+static const double kMaxStartGap = 1e-3;
+
 void LpSolver::RunIPM() {
     IPM ipm(control_);
     info_.centring_tried = false;
@@ -400,7 +404,32 @@ void LpSolver::RunIPM() {
     if (info_.status_ipm != IPX_STATUS_not_run || 
         info_.centring_tried)
         return;
+    // A starting point from HiPO often is optimal or nearly so, and the main IPM
+    // only has to bring it closer to complementarity for crossover.
+    const double pobj = iterate_->pobjective_after_postproc();
+    const double dobj = iterate_->dobjective_after_postproc();
+    const bool start_accepted = x_start_.size() != 0 &&
+        control_.run_crossover() == 1 && iterate_->feasible() &&
+        std::abs(pobj - dobj) <=
+            kMaxStartGap * (1.0 + 0.5 * std::abs(pobj + dobj));
     RunMainIPM(ipm);
+    if (start_accepted && info_.status_ipm != IPX_STATUS_optimal &&
+        info_.status_ipm != IPX_STATUS_user_interrupt &&
+        info_.status_ipm != IPX_STATUS_time_limit)
+        RestoreStartingPoint();
+}
+
+void LpSolver::RestoreStartingPoint() {
+    control_.hLog(" No progress from the starting point, which is nearly"
+                  " optimal. Returning to it for crossover.\n");
+    info_.errflag = 0;
+    info_.status_ipm = IPX_STATUS_not_run;
+    iterate_->Initialize(x_start_, xl_start_, xu_start_,
+                         y_start_, zl_start_, zu_start_);
+    // The iterations changed the basis for scaling factors that are gone.
+    BuildStartingBasis();
+    if (info_.status_ipm == IPX_STATUS_not_run)
+        info_.status_ipm = IPX_STATUS_imprecise;
 }
 
 void LpSolver::MakeIPMStartingPointValid() {
