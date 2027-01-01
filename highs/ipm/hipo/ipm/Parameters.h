@@ -34,12 +34,8 @@ const double kSystemSymbNzMult = 5.0;
 
 // parameters for choice of parallelism
 const double kParallelLargeFlopsThresh = 1e7;
-const double kParallelLargeSpeedupThresh = 1;
-const double kParallelLargeSnThresh = 20.0;
-const double kParallelSmallSnThresh = 5.0;
 const Int kParallelMinNumberSn = 10;
 const double kParallelLargeStorageGB = 20.0;
-const double kParallelMaxTreeDepth = 1000;
 
 // parameters for choice of ordering
 const double kOrderingFlopsThresh = 1.2;
@@ -97,6 +93,13 @@ struct Regularisation {
   double primal = 1e-12;
   double dual = 1e-10;
 };
+
+// Static regularisation of the pivots in FactorHighs. Until upstream's
+// "Fix regularisation", pivoting swapped the primal and dual value and added
+// them twice, which gave these values. With the ones above, the dual objective
+// of large flow-based unit commitment LPs stalls at a relative gap of 4e-5.
+const double kPivotRegPrimalAS = 2e-10;
+const double kPivotRegDual = 2e-12;
 
 }  // namespace hipo
 

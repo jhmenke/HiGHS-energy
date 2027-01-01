@@ -77,6 +77,18 @@ Based on upstream `master` at `ae2dc9ee9` (HiGHS 1.16.0 and later).
 
 ### Changed
 
+- HiPO uses upstream's faster factorisation (`highs/ipm/hipo/factorhighs` and
+  `auxiliary` at ERGO-Code/HiGHS `38794606c`): less memory allocation, own
+  kernels for small dense blocks and tree parallelism for all but small
+  factorisations. The interior point loop, with this fork's stopping rule,
+  stays. Upstream also fixed the static regularisation, which pivoting had
+  swapped between primal and dual and added twice. With the intended 1e-10, the
+  dual objective of a flow-based LP stalled at a relative gap of 4e-5, so the
+  pivots keep the values that were in effect (2e-12, and 2e-10 for the primal
+  block of the augmented system). With two random seeds, the LP (847,000 rows
+  after presolve) takes 328 and 315 s instead of 473 and 471 s on one thread, and
+  247 and 253 s instead of 403 and 377 s on 6 threads.
+
 - Continuous integration runs only `.github/workflows/energy.yml`: Linux
   Release with all unit tests, Linux Debug, and Windows and macOS Release,
   each with `ctest`. The README shows its status instead of upstream's build,
